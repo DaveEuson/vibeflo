@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld("vt", {
   onChop: on("chop"),
   // sound options (tray → Sound) and shuffle
   onSound: on("sound"),
+  onMix: on("mix"),
   onShuffle: on("shuffle"),
   soundNow: (picks) => ipcRenderer.send("sound:now", picks),
   trackChanged: () => ipcRenderer.send("dj:track"),

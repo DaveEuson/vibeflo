@@ -53,6 +53,8 @@ app.dock?.hide();
 
 let engine, tray, widget, checkinWin, checkinTimer, galleryWin, settingsWin, logFile, settingsFile, checkinLog, last = "";
 let previewing = false, galleryList = [];   // the song gallery: a song playing there (the live music fades out), and what it lists
+// the mixer: how loud each live group plays, 1 = as made. typing a touch down and vocal chops up are the shipped balance
+const MIX_DEFAULT = { music: 1, typing: 0.7, hits: 1, melody: 1, band: 1, chops: 1.5 };
 let settings = { pack: "lofi", volume: 0.8, muted: false, widget: true, widgetPos: null, checkin: null, lastActivity: 0, leadMode: "follow",
   midiOut: null, midiBuiltin: false, audioOut: "", autoLevel: false,   // outputs: MIDI port name (null = off), audio device id ("" = system default)
   coach: true, autoSong: true, mascot: true, modelIntensity: true,   // extras, each switchable in Settings
@@ -61,6 +63,7 @@ let settings = { pack: "lofi", volume: 0.8, muted: false, widget: true, widgetPo
   block: null,      // the current work block's log { file, song } (song: path once its session song is made)
   lastSong: null,   // { block, n, seed, title, project, startPack, file }: enough to re-render it for an FL Studio export
   projectStyle: true, projectPacks: {}, hotkeys: true,
+  mix: { ...MIX_DEFAULT },
   ownMix: true, ownSeed: null, ownStamp: 0 };   // your own mix: packs rendered from this install's seed (null = not rendered yet)   // style per project: the pack you last picked while a project led, by its folder path
 let soundNow = null, voiceList = [], midiPorts = [], audioDevices = [], packBpm = 80, activePack = null, lastChip = "null";
 let engineReady = false, songBusy = false, notice = null, recStream = null, recFile = null, recBytes = 0;   // what the engine can see right now
@@ -227,6 +230,8 @@ const FROM_SETTINGS = {
   setAudioOut: (id) => { if (id === "" || id === settings.audioOut || audioDevices.some((d) => d.id === id)) actions.setAudioOut(id); },
   setOwnMix: (v) => actions.setOwnMix(bool(v)),
   rerollMix: () => actions.rerollMix(),
+  setMix: (k, v) => actions.setMix(String(k), v),
+  resetMix: () => actions.resetMix(),
   setFlTemplate: () => actions.setFlTemplate(),
   clearFlTemplate: () => actions.clearFlTemplate(),
   openGallery: () => actions.openGallery(),
@@ -284,7 +289,7 @@ function refreshTray() {   // tray + widget views
     sessions: sessions.view(), intensity: settings.modelIntensity ? intensityOf(sessions.lead()).label : null, outputs: { midiOut: settings.midiOut, midiBuiltin: settings.midiBuiltin, midiPorts, audioOut: settings.audioOut, audioDevices },
     playing: m.active, muted: settings.muted, pack: settings.pack, packs: packs(),
     project: leadCwd() ? { name: path.basename(leadCwd()), pack: settings.projectPacks[leadCwd()] ?? null } : null, projectStyle: settings.projectStyle,
-    ownMix: settings.ownMix, ownReady: settings.ownSeed !== null, mixing: mixJob ? { done: mixJob.done, total: mixJob.total } : null,
+    mix: settings.mix, mixDefault: MIX_DEFAULT, ownMix: settings.ownMix, ownReady: settings.ownSeed !== null, mixing: mixJob ? { done: mixJob.done, total: mixJob.total } : null,
     hotkeys: settings.hotkeys, hotkeyList: HOTKEYS.map(([keys, label], i) => ({ keys: keysLabel(hotkeysOn[i] ?? C_A + keys[0]), label, taken: settings.hotkeys && !hotkeysOn[i] })), canUp: !!packStep(1), canDown: !!packStep(-1),
     volume: settings.volume, widget: settings.widget, autoLevel: settings.autoLevel, coach: settings.coach, autoSong: settings.autoSong, mascot: settings.mascot, modelIntensity: settings.modelIntensity, lyrics: settings.lyrics, lyricsClaude: settings.lyricsClaude, vocals: settings.vocals, liveVocals: settings.liveVocals, callResponse: settings.callResponse, voice: settings.voice, voices: voiceList, sound: settings.sound, soundNow, recording: !!recStream, lastSong: settings.lastSong?.title ?? null, flTemplate: fs.existsSync(flTemplate()),
   };
@@ -590,6 +595,7 @@ const sendOutputs = () => {
   engine?.webContents.send("midi-config", { port: settings.midiOut, builtin: settings.midiBuiltin });
   engine?.webContents.send("audio-out", settings.audioOut);
   engine?.webContents.send("sound", settings.sound);
+  engine?.webContents.send("mix", settings.mix);
 };
 ipcMain.on("engine:ready", (e) => { if (!fromEngine(e)) return; engineReady = true; last = ""; sendOutput(); sendOutputs(); push(); });
 const fromEngine = (e) => e.sender === engine?.webContents;
@@ -738,6 +744,12 @@ const actions = {
   setHotkeys(v) { settings.hotkeys = v; saveSettings(); applyHotkeys(); refreshTray(); },
   setOwnMix(v) { settings.ownMix = v; saveSettings(); if (v && settings.ownSeed === null) renderMix(); else engine?.webContents.send("pack", settings.pack); refreshTray(); },
   rerollMix() { if (settings.ownMix) renderMix(); },
+  // Mixer: key is one of MIX_DEFAULT's, v 0..2 in steps of 0.05; anything else is ignored.
+  setMix(key, v) {
+    if (!Object.hasOwn(MIX_DEFAULT, key) || typeof v !== "number" || !Number.isFinite(v)) return;
+    settings.mix = { ...settings.mix, [key]: Math.round(Math.min(2, Math.max(0, v)) * 20) / 20 }; saveSettings(); sendOutputs(); refreshTray();
+  },
+  resetMix() { settings.mix = { ...MIX_DEFAULT }; saveSettings(); sendOutputs(); refreshTray(); },
   setProjectStyle(v) { settings.projectStyle = v; saveSettings(); if (v) leadChanged(); refreshTray(); },
   forgetProjectStyle() { if (leadCwd()) { delete settings.projectPacks[leadCwd()]; saveSettings(); refreshTray(); } },
   setAutoLevel(v) { settings.autoLevel = v; saveSettings(); refreshTray(); },

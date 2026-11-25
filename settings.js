@@ -31,6 +31,18 @@ function ownMixRow(s) {
   return row("Your own mix", sub, [button("reroll", "Reroll", () => act("rerollMix"), s.ownMix && s.ownReady && !s.mixing), box]);
 }
 
+// Mixer: one slider per live group, 0-200%. Shares the volume slider's drag handling (the window rebuilds on each push).
+const MIXER = [["music", "Music", "the loops"], ["typing", "Your typing", null], ["hits", "Claude's hits", "reads, edits, commands, results"], ["melody", "Melody", null],
+  ["band", "Other sessions", "the band voices"], ["chops", "Vocal chops", "needs Live vocal chops on"]];
+function mixRow(key, label, sub, v) {
+  const r = el("input", { id: `mix-${key}`, type: "range", min: 0, max: 200, step: 5, value: Math.round(v * 100), ariaLabel: label });
+  const t = el("span", { textContent: `${Math.round(v * 100)}%` });
+  r.oninput = () => { t.textContent = `${r.value}%`; };
+  r.onchange = () => act("setMix", key, r.value / 100);
+  r.onpointerdown = () => { dragging = true; };
+  return row(label, sub, [r, t]);
+}
+
 function render(s) {
   const ss = s.sessions, o = s.outputs, so = s.sound;
   $("now").textContent = [s.nowPlaying, ss.lead && `Lead: ${ss.lead}${s.intensity ? ` (${s.intensity})` : ""}`, ss.band.length && `Band: ${ss.band.join(", ")}`].filter(Boolean).join(" · ");
@@ -65,6 +77,8 @@ function render(s) {
       toggle("fills", "Fills, breakdowns and variations", "drum fills, the odd breakdown, parts dropping in and out", so.fills !== false, (v) => act("setSound", "fills", v)),
       toggle("shuffle", "Shuffle every track", "new picks about every 5 minutes; Off stays off", so.shuffle, (v) => act("setSound", "shuffle", v)),
       row("Shuffle now", s.soundNow ? `last: melody ${s.soundNow.melody} · typing ${s.soundNow.typing} · ${s.soundNow.mood}` : null, button("shuffleNow", "Shuffle", () => act("shuffleNow")))),
+    section("Mixer", ...MIXER.map(([k, l, sub]) => mixRow(k, l, sub, s.mix[k] ?? 1)),
+      row("Reset the mixer", "live sound only: songs and FL exports keep their own balance", button("mixReset", "Reset", () => act("resetMix")))),
     section("Sessions",
       choose("lead", "Who leads", { follow: "the session you last prompted", busiest: "the most active over the last minute", pinned: "this one, until you change it" }[ss.mode] + (ss.list.length ? "" : " · no sessions to pin yet"), leadOpts, pinIx >= 0 ? `pin${pinIx}` : ss.mode === "pinned" ? "follow" : ss.mode,
         (v) => (v.startsWith("pin") ? act("setLeadMode", "pinned", ss.list[+v.slice(3)].id) : act("setLeadMode", v)))),

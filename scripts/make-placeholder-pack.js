@@ -453,7 +453,8 @@ const DNB_BEATS = [
 // other. growl: how much growl over the sub, and how hard it's driven (liquid soft, dnb up front).
 // pat: per bar [step, length, interval] notes (16ths; interval in semitones above the chord root), one bar or a
 // two-bar [A, B]; skip(bar): bars left silent (a drop-out). Default: liquid's two held anchors.
-function dnbBass(L, CH, K, growl, pat = [[0, 10, 0], [10, 6, 0]], skip = () => false) {
+// soft (dnb): a rounder sub with a little overtone, so it reads as a note and not a thump; gentler note edges and a shallower kick duck.
+function dnbBass(L, CH, K, growl, pat = [[0, 10, 0], [10, 6, 0]], skip = () => false, soft = false) {
   const sub = L.buf(), mid = L.buf(), B = L.beat, notes = [], drive = 1.5 + 4 * growl;
   const bars = Array.isArray(pat[0][0]) ? pat : [pat, pat];
   for (let bar = 0; bar < L.bars; bar++) if (!skip(bar)) for (const [s, len, iv] of bars[bar % 2]) notes.push([bar * 16 + s, len, iv]);
@@ -462,7 +463,7 @@ function dnbBass(L, CH, K, growl, pat = [[0, 10, 0], [10, 6, 0]], skip = () => f
     let m = CH[Math.floor(s / 16 / (L.bars / CH.length))][0] + TR;
     while (m > 40) m -= 12; while (m < 28) m += 12;   // sub range: E1..E2
     const f = 440 * 2 ** ((m + iv - 69) / 12);
-    L.voice(sub, t0, dur, (t) => Math.sin(TAU * f * t) * Math.min(1, t / 0.005) * fade(t, dur, 0.03));
+    L.voice(sub, t0, dur, (t) => (soft ? Math.tanh(1.8 * Math.sin(TAU * f * t)) / Math.tanh(1.8) : Math.sin(TAU * f * t)) * Math.min(1, t / (soft ? 0.014 : 0.005)) * fade(t, dur, soft ? 0.06 : 0.03));
     L.voice(mid, t0, dur, (t) => {
       const idx = 0.8 + 3.5 * Math.exp(-t / (0.5 * B)) + 1.2 * (0.5 - 0.5 * Math.cos(TAU * t / (B / 2)));
       const x = Math.sin(TAU * 2 * f * t + idx * Math.sin(TAU * 2 * f * t));
@@ -475,7 +476,7 @@ function dnbBass(L, CH, K, growl, pat = [[0, 10, 0], [10, 6, 0]], skip = () => f
   const out = mixInto(sub, mid, GROWL_GAIN * growl), hits = [];
   const KB = Array.isArray(K[0]) ? K : [K, K];   // kicks: one bar, or two
   for (let bar = 0; bar < L.bars; bar++) if (!skip(bar)) for (const s of KB[bar % 2]) hits.push(Math.round((bar * 16 + s) * B / 4 * SR));
-  for (let h = 0; h < hits.length; h++) for (let i = hits[h], end = hits[h + 1] ?? out.length; i < end; i++) out[i] *= 1 - 0.75 * Math.exp(-(i - hits[h]) / SR / 0.035);
+  for (let h = 0; h < hits.length; h++) for (let i = hits[h], end = hits[h + 1] ?? out.length; i < end; i++) out[i] *= 1 - (soft ? 0.4 : 0.75) * Math.exp(-(i - hits[h]) / SR / (soft ? 0.06 : 0.035));
   return out;
 }
 const GROWL_GAIN = 2;   // sets the growl level against the sub
@@ -573,7 +574,7 @@ function dnbSection(CH, v) {
   reverb(snr, 0.18, 0.7, 0.4);                 // the snare's room
   mixInto(beat, snr, 0.9);
   mixInto(beat, highpass(brk, 350), 0.55);     // the break: no low end, it only adds roll
-  mixInto(beat, dnbBass(L, CH, kit.k, 0, kit.bass, drop), 0.55);
+  mixInto(beat, dnbBass(L, CH, kit.k, 0, kit.bass, drop, true), 0.55);
   return { ambient, keys: L.buf(), beat, resolve: resolveLayer(L, CH, v, true) };   // no keys layer in dnb: the chords are the pad
 }
 

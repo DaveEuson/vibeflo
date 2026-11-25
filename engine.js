@@ -2,6 +2,7 @@
 const RAMP = 3, DUCK_RAMP = 0.8, ACTIVE_RAMP = 4;
 const BED_MAX = 0.8;   // no climaxes in the bed: it never reaches full tilt; big moments belong to stingers
 let filter, duck, master, lastMood = null;
+let mix = { music: 1, typing: 1, hits: 1, melody: 1, band: 1, chops: 1 };   // the mixer (Settings): main sends it, 1 = as made
 let pack = null;   // the playing pack: { manifest, bus, layers: [{ gain, mix }], sections: [[Player]] }
 
 // Each stem's manifest `mix` gives [level at energy 0, level at energy 1] per vibe; absent vibe = silent.
@@ -15,7 +16,7 @@ function apply(m) {
   }
   filter.frequency.rampTo(12000 * (1 - 0.85 * m.tension), RAMP);   // tension / failure: darker
   // the melody: up front while building, a hint while exploring, barely there when resolving or tense
-  live?.leadGain.gain.rampTo((live.style.lead?.level ?? 1) * (m.vibe === "build" ? 0.4 + 0.5 * e : m.vibe === "explore" ? 0.15 + 0.3 * e : 0.12) * (1 - 0.6 * m.tension), RAMP);
+  live?.leadGain.gain.rampTo(mix.melody * (live.style.lead?.level ?? 1) * (m.vibe === "build" ? 0.4 + 0.5 * e : m.vibe === "explore" ? 0.15 + 0.3 * e : 0.12) * (1 - 0.6 * m.tension), RAMP);
   duck.gain.rampTo(m.duck ? 0.2 : 1, DUCK_RAMP);
   master.gain.rampTo(m.active ? 1 : 0, ACTIVE_RAMP);
 }
@@ -300,7 +301,7 @@ function playPhrase(set, phrase, voice, t, e8, live, collect) {
   if (voice && !band) return;
   const hard = set.style.hits === "synth" || set.style.hits === "tick";   // band voices: synths, and nothing below octave 4 (the bass's range)
   for (const [off, name, deg, oct, dur, vel = 0.8] of phrase) {
-    const at = t + off * e8, o = band ? Math.min(6, Math.max(hard ? 4 : 3, oct + band.oct)) : hard && name === "dark" ? oct + 2 : oct, v = (band ? vel * 0.85 * (set.style.bandLevel ?? 1) : vel) * (set.style.hitLevel ?? 1);   // hitLevel: quieter hits (extreme focus)
+    const at = t + off * e8, o = band ? Math.min(6, Math.max(hard ? 4 : 3, oct + band.oct)) : hard && name === "dark" ? oct + 2 : oct, v = (band ? vel * 0.85 * (set.style.bandLevel ?? 1) : vel) * (set.style.hitLevel ?? 1) * (set === live ? (band ? mix.band : mix.hits) : 1);   // hitLevel: quieter hits (extreme focus); the mixer only moves the live ones
     const one = band && set.style.hits === "tick", ins = band ? (one ? band.perc ?? band.tick : hard ? band.syn : band.synth) : set.inst[instName(set.style, name)];
     if (!live || playBuiltin()) {
       if (one || ins instanceof Tone.NoiseSynth) {   // unpitched: a chord's notes are one hit, and times only move forward
@@ -340,8 +341,9 @@ function initHits(dest, manifest) {
     const vel = 0.5 + Math.random() * 0.3;
     if (live.style.typing === "off") return;
     const low = live.style.typing === "low", o = low ? 3 : 4;
-    if (playBuiltin()) live.style.typing === "hat" ? live.inst.hat.triggerAttackRelease("32n", humanAt(time), vel)
-      : (low ? live.inst.keyLow : live.inst.key).triggerAttackRelease(humanFreq(walk, o), "16n", humanAt(time), vel);
+    const heard = Math.min(1, vel * mix.typing);   // the mixer's level for typing; MIDI keeps the played velocity
+    if (playBuiltin()) live.style.typing === "hat" ? live.inst.hat.triggerAttackRelease("32n", humanAt(time), heard)
+      : (low ? live.inst.keyLow : live.inst.key).triggerAttackRelease(humanFreq(walk, o), "16n", humanAt(time), heard);
     sendNote(CH_KEYS, noteOf(walk, o), "16n", time, vel);
   }, "16n");
   // The DJ's melody: the current motif on a two-bar loop, phrased in fours and fitted to the section's chords.
@@ -407,7 +409,7 @@ const decode = (d) => Tone.getContext().decodeAudioData(d.buffer.slice(d.byteOff
 
 // One gain per layer (all into the pack's bus); one player per layer per section, all feeding that layer's gain.
 async function buildPack({ manifest, files }) {
-  const bus = new Tone.Gain(1).connect(filter), gains = {}, layers = [], sections = [], decoded = [];
+  const bus = new Tone.Gain(mix.music).connect(filter), gains = {}, layers = [], sections = [], decoded = [];
   for (const sec of manifest.sections) decoded.push(await Promise.all(Object.entries(sec.files).map(async ([layer, file]) => [layer, await decode(files[file])])));
   const stereo = decoded.flat().some(([, b]) => b.numberOfChannels > 1);   // a stereo pack brings its own stage
   for (const [name, { mix }] of Object.entries(manifest.layers)) {
@@ -1008,7 +1010,7 @@ async function init() {
   duck = new Tone.Gain(1).connect(master);
   djFilter = new Tone.Filter(20000, "lowpass").connect(duck);   // the DJ's mix-in sweeps
   filter = new Tone.Filter(12000, "lowpass").connect(djFilter);
-  liveDest = new Tone.Gain(CHOP_LEVEL).connect(duck);   // live chops: faint, ducked and gated like everything else
+  liveDest = new Tone.Gain(CHOP_LEVEL * mix.chops).connect(duck);   // live chops: faint, ducked and gated like everything else
   const transport = Tone.getTransport();
   // Listen for pack changes before the first (slow) load, so a change made during start-up isn't lost.
   let early = null;
@@ -1030,6 +1032,11 @@ async function init() {
   vt.onMood(apply);
   vt.onHit(hit);
   vt.onSound((cfg) => { sound = { ...sound, ...cfg }; rolled = null; applySound(); vt.soundNow(null); });
+  vt.onMix((m) => {
+    mix = { ...mix, ...Object.fromEntries(Object.entries(m).filter(([k, v]) => k in mix && Number.isFinite(v)).map(([k, v]) => [k, Math.min(2, Math.max(0, v))])) };
+    pack?.bus.gain.rampTo(mix.music, 0.1); liveDest?.gain.rampTo(CHOP_LEVEL * mix.chops, 0.1);
+    if (lastMood) apply(lastMood);   // the melody's level follows the mood
+  });
   vt.onShuffle(shuffleNow);
   vt.onChop((bytes) => { playChop(bytes).catch((e) => console.warn(`chop: ${e.message}`)); });
   vt.onRecord((on) => { setRecording(on).catch((e) => console.error("recording failed", e)); });
