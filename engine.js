@@ -2,7 +2,7 @@
 const RAMP = 3, DUCK_RAMP = 0.8, ACTIVE_RAMP = 4;
 const BED_MAX = 0.8;   // no climaxes in the bed: it never reaches full tilt; big moments belong to stingers
 let filter, duck, master, lastMood = null;
-let mix = { music: 1, typing: 1, hits: 1, melody: 1, band: 1, chops: 1 };   // the mixer (Settings): main sends it, 1 = as made
+let mix = { music: 1, typing: 1, hits: 1, melody: 1, band: 1, chops: 1, bass: 1 };   // the mixer (Settings): main sends it, 1 = as made
 let pack = null;   // the playing pack: { manifest, bus, layers: [{ gain, mix }], sections: [[Player]] }
 
 // Each stem's manifest `mix` gives [level at energy 0, level at energy 1] per vibe; absent vibe = silent.
@@ -10,9 +10,9 @@ function apply(m) {
   lastMood = m;
   gate = { active: m.active, duck: m.duck };   // MIDI notes follow the same gate and duck as the audio
   const e = Math.min(m.energy, BED_MAX);
-  for (const { gain, mix } of pack.layers) {
-    const r = mix[m.vibe];
-    gain.gain.rampTo(r ? r[0] + (r[1] - r[0]) * e : 0, RAMP);
+  for (const { gain, mix: lm, name } of pack.layers) {
+    const r = lm[m.vibe];
+    gain.gain.rampTo((r ? r[0] + (r[1] - r[0]) * e : 0) * (name === "bass" ? mix.bass : 1), RAMP);
   }
   filter.frequency.rampTo(12000 * (1 - 0.85 * m.tension), RAMP);   // tension / failure: darker
   // the melody: up front while building, a hint while exploring, barely there when resolving or tense
@@ -417,7 +417,7 @@ async function buildPack({ manifest, files }) {
     const lp = name === "beat" ? new Tone.Filter({ frequency: 20000, type: "lowpass", rolloff: -24 }).connect(into) : null;   // breakdowns close it
     const pump = PUMPED.includes(name) && manifest.pump > 0 ? new Tone.Gain(1).connect(lp ?? into) : null, arr = new Tone.Gain(1).connect(pump ?? lp ?? into);
     gains[name] = new Tone.Gain(0).connect(arr);
-    layers.push({ gain: gains[name], mix, stage, lp, pump, arr });
+    layers.push({ name, gain: gains[name], mix, stage, lp, pump, arr });
   }
   for (const secBufs of decoded) sections.push(secBufs.map(([layer, b]) => new Tone.Player(new Tone.ToneAudioBuffer(b)).connect(gains[layer])));
   const fills = [];   // one-bar drum fills, into the beat layer (so they follow its level)

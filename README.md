@@ -90,7 +90,7 @@ When the new loops are ready they mix in at the next section. **Reroll** makes a
 
 Each pack has its own default style. Bass music plays the melody on a supersaw synth lead, Claude's edit, read and failure hits as short synth stabs, and other sessions' band voices on synths above the bass (manifest `"style": { "lead": { "synth": true }, "hits": "synth" }`). Drum & bass plays the melody on a recorded upright piano (`"lead": { "piano": true }`), your typing as a closed hat, Claude's hits as soft ticks and the band as recorded hats and shakers. **Pack default** keeps that style.
 
-**Mixer** (Settings… → Mixer): six sliders, 0–200%, for the live sound: the music loops, your typing, Claude's hits, the melody, other sessions' band voices and the live vocal chops. They start with typing at 70% and chops at 150% and are remembered; **Reset** returns to those. Session songs and FL exports keep their own balance. Claude's hits are already close to full level, so the slider mostly turns them down.
+**Mixer** (Settings… → Mixer): seven sliders, 0–200%, for the live sound: the music loops, your typing, Claude's hits, the melody, other sessions' band voices, the live vocal chops and the bass. The bass slider works in drum & bass, where the bass is its own layer so you can turn it down without touching the drums. They start with typing at 70% and chops at 150% and are remembered; **Reset** returns to those. Session songs and FL exports keep their own balance. Claude's hits are already close to full level, so the slider mostly turns them down.
 
 **Fills, breakdowns and variations** (on by default): most sections end in a one-bar drum fill (a snare roll, a tom run or a build, with a crash into the next part). Now and then while you are building, a section is a breakdown: the drums are filtered down to their thump, then open back up into a fill. Most sections also get one variation, so a loop doesn't play the same way twice running: the keys sit out the first half, the pads drop out in the middle, the drums come in after the first quarter, or everything but drums and bass drops out for the last quarter. Session songs get the fills and variations too (never on the drop). A pack lists its fills in `manifest.json` (`"fills": ["fill1.ogg", ...]`, one bar each, plus any tail); packs without them just play on.
 
@@ -172,7 +172,7 @@ Everything is saved in `Music/VibeTunes`. When one is ready, the chip above the 
     - If the template doesn't fit a song, the export says so in its log and gives stems + MIDI only.
   - Without a template: drag the stems into the Playlist, File → Import → MIDI file, and put your own synths on the channels. Either way the MIDI is a one-click import.
   - Chords and Bass come from packs that list a `chords` progression per section (the generated packs do).
-- **Record (MP3):** tray checkbox. Records what you hear (independent of the volume setting) until you untick it. Muted and silent stretches are left out. Recording always starts off when VibeTunes launches.
+- **Record (MP3):** tray checkbox, or the red-dot button on the widget. Records what you hear (independent of the volume setting) until you untick it. Muted and silent stretches are left out. Recording always starts off when VibeTunes launches.
 
 Session logs live in the app data folder under `sessions/` (one file per work block, the last 50 kept). They hold music state and event timing only: energy, vibe, which sounds played, how many keys were pressed, and the paths of the transcripts the block used. Never prompts, code or tool input.
 

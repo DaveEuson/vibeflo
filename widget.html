@@ -54,6 +54,11 @@
     #shuf:active { background: var(--accent); color: #1b1a1f; }
     #shuf:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
     #shuf svg { width: 11px; height: 11px; }
+    #recbtn { width: 22px; height: 22px; padding: 0; flex: none; border-radius: 50%; background: #34323a; color: #ff6b6b; display: grid; place-items: center; }
+    #recbtn:hover { background: #46434d; }
+    #recbtn[aria-pressed="true"] { background: #ff4d4d; color: #fff; }
+    #recbtn:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+    #recbtn svg { width: 10px; height: 10px; }
     /* volume: the speaker opens a slider above the pill; scroll over either to nudge it */
     #vol { width: 22px; height: 22px; padding: 0; flex: none; border-radius: 50%; background: #34323a; color: var(--dim); display: grid; place-items: center; }
     #vol:hover, #vol[aria-expanded="true"] { background: #46434d; color: var(--fg); }
@@ -158,6 +163,7 @@
     <div class="text"><div id="pack"><span id="rec" class="rec" title="Recording" hidden></span><span id="packname">vibetunes</span><span class="pips" id="pips" aria-hidden="true"></span></div><div id="vibe">…</div></div>
     <button id="lyr" aria-pressed="false" aria-label="Lyrics in session songs" title="Lyrics in session songs: off"><svg viewBox="0 0 10 10" fill="currentColor"><rect x="3.5" y="0.6" width="3" height="5.6" rx="1.5"/><path d="M2 4.6a3 3 0 0 0 6 0M5 7.6v1.8M3.4 9.4h3.2" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></svg></button>
     <button id="shuf" aria-label="Shuffle: a new part and melody from the next bar" title="Shuffle: a new part and melody now"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M1 3h2c2.2 0 2.8 4 5 4h1M7.6 5.6 9 7 7.6 8.4M1 7h2c.8 0 1.4-.5 1.9-1.2M6.1 4.2C6.6 3.5 7.2 3 8 3h1M7.6 1.6 9 3 7.6 4.4"/></svg></button>
+    <button id="recbtn" aria-pressed="false" aria-label="Record what you hear to an MP3" title="Record to MP3: off"><svg viewBox="0 0 10 10" fill="currentColor"><circle cx="5" cy="5" r="3.2"/></svg></button>
     <button id="vol" aria-label="Volume" aria-expanded="false" aria-controls="volbar" title="Volume (scroll to change)"></button>
     <div class="lvl">
       <button id="up" aria-label="Push it: harder, faster" title="Push it"><svg viewBox="0 0 10 10"><path d="M5 1.5 9 8H1z"/></svg></button>

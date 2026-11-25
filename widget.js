@@ -41,6 +41,8 @@ vt.onState((s) => {
     $("chipYes").setAttribute("aria-label", g.kind === "notice" ? "Play it" : g.icon === "▲" ? "Yes, push it" : "Yes, bring it down");
   }
   $("rec").hidden = !s.recording;
+  $("recbtn").setAttribute("aria-pressed", String(!!s.recording));
+  $("recbtn").title = s.recording ? "Recording to MP3: click to stop and save" : "Record to MP3: click to start";
   $("lyr").setAttribute("aria-pressed", String(!!s.lyrics));
   $("lyr").title = `Lyrics in session songs: ${s.lyrics ? `on${s.vocals ? ", sung" : ""}` : "off"}`;
   $("vibe").textContent = s.label;
@@ -90,6 +92,7 @@ for (const el of [$("vol"), $("volbar")]) el.addEventListener("wheel", (e) => {
 $("play").addEventListener("click", () => vt.togglePlay());
 $("lyr").addEventListener("click", () => vt.toggleLyrics());
 $("shuf").addEventListener("click", () => vt.shuffleNow());
+$("recbtn").addEventListener("click", () => vt.toggleRecord());
 $("up").addEventListener("click", () => vt.levelStep(1));
 $("down").addEventListener("click", () => vt.levelStep(-1));
 $("chipYes").addEventListener("click", () => vt.chip("yes"));

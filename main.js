@@ -54,7 +54,7 @@ app.dock?.hide();
 let engine, tray, widget, checkinWin, checkinTimer, galleryWin, settingsWin, logFile, settingsFile, checkinLog, last = "";
 let previewing = false, galleryList = [];   // the song gallery: a song playing there (the live music fades out), and what it lists
 // the mixer: how loud each live group plays, 1 = as made. typing a touch down and vocal chops up are the shipped balance
-const MIX_DEFAULT = { music: 1, typing: 0.7, hits: 1, melody: 1, band: 1, chops: 1.5 };
+const MIX_DEFAULT = { music: 1, typing: 0.7, hits: 1, melody: 1, band: 1, chops: 1.5, bass: 1 };
 let settings = { pack: "lofi", volume: 0.8, muted: false, widget: true, widgetPos: null, checkin: null, lastActivity: 0, leadMode: "follow",
   midiOut: null, midiBuiltin: false, audioOut: "", autoLevel: false,   // outputs: MIDI port name (null = off), audio device id ("" = system default)
   coach: true, autoSong: true, mascot: true, modelIntensity: true,   // extras, each switchable in Settings
@@ -860,6 +860,7 @@ ipcMain.on("sound:now", (e, picks) => { if (fromEngine(e)) { soundNow = picks &&
 ipcMain.on("widget:lyrics", (e) => { if (fromWidget(e)) actions.setExtra("lyrics", !settings.lyrics); });
 ipcMain.on("widget:hide", () => actions.setWidget(false));
 ipcMain.on("widget:settings", (e) => { if (fromWidget(e)) openSettings(); });
+ipcMain.on("widget:record", (e) => { if (fromWidget(e)) actions.setRecording(!recStream); });
 ipcMain.on("widget:ready", () => refreshTray());
 
 app.whenReady().then(async () => {

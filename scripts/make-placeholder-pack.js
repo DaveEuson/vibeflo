@@ -453,7 +453,8 @@ const DNB_BEATS = [
 // other. growl: how much growl over the sub, and how hard it's driven (liquid soft, dnb up front).
 // pat: per bar [step, length, interval] notes (16ths; interval in semitones above the chord root), one bar or a
 // two-bar [A, B]; skip(bar): bars left silent (a drop-out). Default: liquid's two held anchors.
-// soft (dnb): a rounder sub with a little overtone, so it reads as a note and not a thump; gentler note edges and a shallower kick duck.
+// soft (dnb): the sub plus a quiet second harmonic (so it reads as a note on small speakers), gentler note edges and a shallower kick duck.
+// No tanh: saturating the sub filled 100-140 Hz and turned the whole mix into one wall of bass.
 function dnbBass(L, CH, K, growl, pat = [[0, 10, 0], [10, 6, 0]], skip = () => false, soft = false) {
   const sub = L.buf(), mid = L.buf(), B = L.beat, notes = [], drive = 1.5 + 4 * growl;
   const bars = Array.isArray(pat[0][0]) ? pat : [pat, pat];
@@ -463,7 +464,7 @@ function dnbBass(L, CH, K, growl, pat = [[0, 10, 0], [10, 6, 0]], skip = () => f
     let m = CH[Math.floor(s / 16 / (L.bars / CH.length))][0] + TR;
     while (m > 40) m -= 12; while (m < 28) m += 12;   // sub range: E1..E2
     const f = 440 * 2 ** ((m + iv - 69) / 12);
-    L.voice(sub, t0, dur, (t) => (soft ? Math.tanh(1.8 * Math.sin(TAU * f * t)) / Math.tanh(1.8) : Math.sin(TAU * f * t)) * Math.min(1, t / (soft ? 0.014 : 0.005)) * fade(t, dur, soft ? 0.06 : 0.03));
+    L.voice(sub, t0, dur, (t) => (soft ? (Math.sin(TAU * f * t) + 0.22 * Math.sin(TAU * 2 * f * t)) / 1.1 : Math.sin(TAU * f * t)) * Math.min(1, t / (soft ? 0.014 : 0.005)) * fade(t, dur, soft ? 0.06 : 0.03));
     L.voice(mid, t0, dur, (t) => {
       const idx = 0.8 + 3.5 * Math.exp(-t / (0.5 * B)) + 1.2 * (0.5 - 0.5 * Math.cos(TAU * t / (B / 2)));
       const x = Math.sin(TAU * 2 * f * t + idx * Math.sin(TAU * 2 * f * t));
@@ -531,15 +532,16 @@ const DNB_KITS = [
 ];
 // The kit: a tight kick (fast sweep, hard click, driven); a layered snare (the recorded crack, a noise burst for the
 // snap, a short 185 Hz body), and closed hats with a slight shuffle.
-// the kick: a fast sweep down to 52 Hz, driven, then everything below 120 Hz taken out (two poles): the boom under it was the
-// "thump", and the bass owns the low end
+// the kick: a fast sweep down to 52 Hz, driven gently, the top rolled off so it isn't sharp, and everything below 120 Hz
+// taken out (two poles) so it doesn't boom over the bass
 const dnbKick = (vel = 1) => {
-  const a = 1 - Math.exp(-TAU * 120 / SR);
-  let ph = 0, lp = 0, lp2 = 0;
+  const a = 1 - Math.exp(-TAU * 120 / SR), CLICK = 0.15, FC = 3000, DRIVE = 2.2, ATK = 0.003, af = 1 - Math.exp(-TAU * FC / SR);   // a soft front: little click, driven gently, top rolled off at 3 kHz
+  let ph = 0, lp = 0, lp2 = 0, sm = 0;
   const fn = (t) => {
     ph += TAU * (52 + 260 * Math.exp(-t / 0.012)) / SR;
-    const body = Math.sin(ph) * Math.exp(-t / 0.13) * Math.min(1, t / 0.001), click = rnd() * Math.exp(-t / 0.002) * 0.6;
-    let y = vel * Math.tanh(3 * (body + click)) / Math.tanh(3);
+    const body = Math.sin(ph) * Math.exp(-t / 0.13) * Math.min(1, t / ATK), click = rnd() * Math.exp(-t / 0.002) * CLICK;
+    let y = vel * Math.tanh(DRIVE * (body + click)) / Math.tanh(DRIVE);
+    sm += af * (y - sm); y = sm;   // a lowpass takes the edge off the front
     lp += a * (y - lp); y -= lp; lp2 += a * (y - lp2); y -= lp2;
     return y;
   };
@@ -574,8 +576,8 @@ function dnbSection(CH, v) {
   reverb(snr, 0.18, 0.7, 0.4);                 // the snare's room
   mixInto(beat, snr, 0.9);
   mixInto(beat, highpass(brk, 350), 0.55);     // the break: no low end, it only adds roll
-  mixInto(beat, dnbBass(L, CH, kit.k, 0, kit.bass, drop, true), 0.55);
-  return { ambient, keys: L.buf(), beat, resolve: resolveLayer(L, CH, v, true) };   // no keys layer in dnb: the chords are the pad
+  const bass = dnbBass(L, CH, kit.k, 0, kit.bass, drop, true);   // its own layer: the engine sets how loud, and you can turn it down in the mixer
+  return { ambient, keys: L.buf(), beat, bass, resolve: resolveLayer(L, CH, v, true) };   // no keys layer in dnb: the chords are the pad
 }
 
 // level: where the pack sits on the harder/softer dial (-4 extreme focus, -3 ambient, -2 jazz ... 0 house ... +3 drum & bass)
@@ -659,6 +661,7 @@ const PACKS = [
     layers: {
       ambient: { explore: [0.8, 0.5], build: [0.35, 0.25], resolve: [0.6, 0.6] },
       beat: { explore: [0, 0.3], build: [0.55, 1] },
+      bass: { explore: [0, 0.12], build: [0.2, 0.35] },   // quieter than the drums: the sub carries the weight, not the mix
       resolve: { resolve: [0.9, 0.9] },
     },
   },
