@@ -1,0 +1,21 @@
+{
+  "name": "vibetunes",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Adaptive soundtrack for vibecoding with Claude Code",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "demo": "node scripts/demo.js",
+    "pack:placeholder": "node scripts/make-placeholder-pack.js",
+    "install-hooks": "node scripts/install-hooks.js"
+  },
+  "devDependencies": {
+    "electron": "^42.11.18"
+  },
+  "dependencies": {
+    "lamejs": "^1.2.1",
+    "tone": "^15.1.22",
+    "uiohook-napi": "^1.5.5"
+  }
+}

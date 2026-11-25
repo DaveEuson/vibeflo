@@ -1,0 +1,917 @@
+// VibeTunes main process: inputs (hook endpoint, transcript tailer) -> mood -> hidden engine window.
+const { app, BrowserWindow, dialog, globalShortcut, ipcMain, screen, session, shell } = require("electron");
+const http = require("http");
+const os = require("os");
+const { fork } = require("child_process");
+const fs = require("fs");
+const path = require("path");
+const mood = require("./mood");
+const transcript = require("./transcript");
+const sessions = require("./sessions");
+const coach = require("./coach");
+const sessionlog = require("./sessionlog");
+const flexport = require("./flexport");
+const lyrics = require("./lyrics");
+const tts = require("./tts");
+const { createTray } = require("./tray");
+
+const PORT = +process.env.VIBETUNES_PORT || 4777;   // override only for side-by-side testing; hooks point at 4777
+const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+// Intensity: bigger models and more effort play harder. Tiers by model family; unknown counts as the middle.
+const MODEL_TIER = [[/haiku/i, 0, "Haiku"], [/sonnet/i, 0.5, "Sonnet"], [/opus/i, 0.9, "Opus"], [/fable/i, 1, "Fable"]];
+const EFFORT_LEVEL = { low: 0, medium: 0.35, high: 0.65, xhigh: 0.85, max: 1 };
+function intensityOf(s) {
+  const model = (s && transcript.modelOf(s.transcript)) || "", t = MODEL_TIER.find(([re]) => re.test(model));
+  const effort = s && Object.hasOwn(EFFORT_LEVEL, s.effort) ? s.effort : null;
+  return { value: ((t?.[1] ?? 0.5) + (effort ? EFFORT_LEVEL[effort] : 0.5)) / 2, label: [t?.[2], effort && `${effort} effort`].filter(Boolean).join(", ") };
+}
+const MAX_BODY = 8 * 1024 * 1024;   // PostToolUse carries tool output; anything bigger is dropped
+const PACKS = path.join(__dirname, "packs");
+const VIBE_LABEL = { explore: "Exploring", build: "Building", resolve: "Resolving" };
+
+// Check-in. A work block starts with the first Claude event after this long without one.
+const BLOCK_GAP_MS = 30 * 60 * 1000;
+const CHECKIN_TIMEOUT_MS = 60 * 1000;   // unanswered popup counts as a skip
+const ENERGY = { low: 0.06, mid: 0.15, high: 0.28 };   // where the music rests between bursts
+const STEP_UP = { low: "mid", mid: "high", high: "high" };
+const MOODS = { calm: -0.03, flat: 0, tense: 0 };      // calm sits a touch lower
+const AIMS = new Set(["match", "lift"]);
+
+// One instance at a time, and the newest wins: a second launch tells the running one to quit, then takes over once
+// it's gone. So `npm start` always runs the code on disk instead of bouncing off yesterday's copy.
+app.on("second-instance", () => { console.log("a new VibeTunes launch is taking over; quitting"); app.quit(); });
+async function takeOver() {
+  if (app.requestSingleInstanceLock()) return true;
+  console.log("VibeTunes is already running: replacing it...");
+  for (let i = 0; i < 40; i++) {   // up to 10 s for it to shut down
+    await new Promise((r) => setTimeout(r, 250));
+    if (app.requestSingleInstanceLock()) return true;
+  }
+  return false;
+}
+app.dock?.hide();
+
+let engine, tray, widget, checkinWin, checkinTimer, galleryWin, settingsWin, logFile, settingsFile, checkinLog, last = "";
+let previewing = false, galleryList = [];   // the song gallery: a song playing there (the live music fades out), and what it lists
+let settings = { pack: "lofi", volume: 0.8, muted: false, widget: true, widgetPos: null, checkin: null, lastActivity: 0, leadMode: "follow",
+  midiOut: null, midiBuiltin: false, audioOut: "", autoLevel: false,   // outputs: MIDI port name (null = off), audio device id ("" = system default)
+  coach: true, autoSong: true, mascot: true, modelIntensity: true,   // extras, each switchable in Settings
+  lyrics: false, lyricsClaude: false, vocals: false, liveVocals: false, callResponse: false, voice: "",
+  sound: { melody: "auto", typing: "auto", mood: "balanced", shuffle: false, fills: true },   // tray → Sound ("auto" = the pack's own style)   // voice: "" = the system default   // extras that read your words: off until you turn them on
+  block: null,      // the current work block's log { file, song } (song: path once its session song is made)
+  lastSong: null,   // { block, n, seed, title, project, startPack, file }: enough to re-render it for an FL Studio export
+  projectStyle: true, projectPacks: {}, hotkeys: true,
+  ownMix: true, ownSeed: null, ownStamp: 0 };   // your own mix: packs rendered from this install's seed (null = not rendered yet)   // style per project: the pack you last picked while a project led, by its folder path
+let soundNow = null, voiceList = [], midiPorts = [], audioDevices = [], packBpm = 80, activePack = null, lastChip = "null";
+let engineReady = false, songBusy = false, notice = null, recStream = null, recFile = null, recBytes = 0;   // what the engine can see right now
+
+// Your own mix: every pack re-rendered here from this install's seed, so no two installs sound alike. A pack missing
+// there (added since the last render) plays the shipped one.
+const ownDir = () => path.join(app.getPath("userData"), "packs-own");
+const GEN = path.join(__dirname, "scripts", "make-placeholder-pack.js");
+const genStamp = () => Math.floor(fs.statSync(GEN).mtimeMs);   // the generator changed (new sounds): render again, same seed
+const packDir = (name) => {
+  const own = path.join(ownDir(), name);
+  return settings.ownMix && settings.ownSeed !== null && fs.existsSync(path.join(own, "manifest.json")) ? own : path.join(PACKS, name);
+};
+const listPacks = () => fs.readdirSync(PACKS).filter((d) => fs.existsSync(path.join(PACKS, d, "manifest.json")));
+// Throws with a readable reason when a manifest can't drive the engine (bad JSON, no sections, no files...).
+function readManifest(name, dir = packDir(name)) {
+  const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+  const bad = !(m.bpm > 0) ? "bpm" : !(m.bars > 0) ? "bars" : !m.layers || typeof m.layers !== "object" ? "layers"
+    : !Array.isArray(m.sections) || !m.sections.length ? "sections"
+    : m.sections.some((s) => !s?.files || !Object.keys(s.files).length || Object.keys(s.files).some((l) => !m.layers[l])) ? "section files" : null;
+  if (bad) throw new Error(`manifest has no valid "${bad}"`);
+  return m;
+}
+
+// Level dial: packs with a numeric "level" in their manifest (-4 extreme focus, -3 ambient, -2 jazz ... 0 house ... +3 drum & bass).
+// Read once at startup; packs without a level can still be picked, they just sit off the dial.
+let packCache = null;
+const packs = () => (packCache ??= listPacks().flatMap((name) => {
+  let m;
+  try { m = readManifest(name, path.join(PACKS, name)); } catch (e) { console.warn(`pack ${name} skipped: ${e.message}`); return []; }   // level and style: the shipped pack's, whatever mix plays
+  return [{ name, level: Number.isInteger(m.level) ? m.level : null, bpm: m.bpm, chops: m.style?.chops !== false }];
+}).sort((a, b) => (a.level ?? 99) - (b.level ?? 99) || a.name.localeCompare(b.name)));
+const levelOf = (name) => packs().find((p) => p.name === name)?.level ?? null;
+const levelRange = () => { const l = packs().map((p) => p.level).filter((x) => x !== null); return l.length ? [Math.min(...l), Math.max(...l)] : [0, 0]; };
+// One step up (+1) or down (-1) from the current pack: the nearest pack on the dial in that direction.
+function packStep(dir) {
+  const cur = levelOf(settings.pack) ?? 0;
+  const cands = packs().filter((p) => p.level !== null && (dir > 0 ? p.level > cur : p.level < cur));
+  cands.sort((a, b) => dir * (a.level - b.level));
+  return cands[0]?.name ?? null;
+}
+
+function loadSettings() {
+  try { Object.assign(settings, JSON.parse(fs.readFileSync(settingsFile, "utf8"))); } catch {}
+  if (!settings.projectPacks || typeof settings.projectPacks !== "object") settings.projectPacks = {};
+  if (!packs().some((p) => p.name === settings.pack)) settings.pack = packs().find((p) => p.name === "lofi")?.name ?? packs()[0]?.name ?? "lofi";
+}
+function saveSettings() {   // tmp + rename, so a crash mid-write never leaves a broken file
+  fs.writeFileSync(settingsFile + ".tmp", JSON.stringify(settings, null, 2));
+  fs.renameSync(settingsFile + ".tmp", settingsFile);
+}
+
+// Last check-in answers set the baseline; with none ever given, the local clock does.
+function baselineFor(c) {
+  if (!c) {
+    const h = new Date().getHours();
+    return { energy: h >= 22 || h < 6 ? 0.06 : h >= 18 ? 0.1 : 0.15, tension: 0 };
+  }
+  const lift = c.aim === "lift";
+  return { energy: ENERGY[lift ? STEP_UP[c.energy] : c.energy] + MOODS[c.mood], tension: c.mood === "tense" && !lift ? 0.2 : 0 };
+}
+const baselineLabel = () => {
+  const c = settings.checkin;
+  return c ? `Set by check-in: ${c.energy}, ${c.mood}, ${c.aim === "lift" ? "lift me" : "match me"}` : "Set by time of day";
+};
+
+// ---- Song gallery (tray → Songs → Song gallery…): your saved songs, newest first. The window only ever sends back an
+// index into galleryList, never a path. Delete moves the song's MP3, .txt and FL Studio folder to the Recycle Bin. ----
+function listSongs() {
+  let names = [];
+  try { names = fs.readdirSync(songsDir()); } catch {}
+  galleryList = names.filter((n) => n.endsWith(".mp3")).map((n) => {
+    const mp3 = path.join(songsDir(), n), base = mp3.slice(0, -4), txt = base + ".txt", fl = base + " (FL Studio)";
+    const name = n.slice(0, -4).replace(/^VibeTunes – /, ""), parts = name.split(" – ");
+    let text = ""; try { text = fs.readFileSync(txt, "utf8").split("\n").slice(1).join("\n").trim(); } catch {}   // line 1 is the title
+    return { mp3, txt, fl, title: name, project: parts.length > 1 ? parts[0] : "", date: fs.statSync(mp3).mtimeMs, url: require("url").pathToFileURL(mp3).href, text, hasFL: fs.existsSync(fl) };
+  }).sort((a, b) => b.date - a.date);
+  return galleryList.map(({ title, project, date, url, text, hasFL }, id) => ({ id, title, project, date, url, text, hasFL }));
+}
+function openGallery() {
+  if (galleryWin) { galleryWin.show(); galleryWin.focus(); return; }
+  galleryWin = new BrowserWindow({
+    width: 560, height: 680, minWidth: 420, minHeight: 360, show: false, title: "VibeTunes songs", backgroundColor: "#16151a", autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
+  });
+  galleryWin.loadFile("gallery.html");
+  galleryWin.once("ready-to-show", () => galleryWin.show());
+  galleryWin.on("closed", () => { galleryWin = null; if (previewing) { previewing = false; sendOutput(); } });
+}
+const fromGallery = (e) => e.sender === galleryWin?.webContents;
+const songOf = (id) => (Number.isInteger(id) ? galleryList[id] : null);
+ipcMain.handle("gallery:list", (e) => (fromGallery(e) ? listSongs() : []));
+ipcMain.on("gallery:playing", (e, on) => { if (fromGallery(e) && previewing !== !!on) { previewing = !!on; sendOutput(); } });
+ipcMain.on("gallery:reveal", (e, id) => { const s = fromGallery(e) && songOf(id); if (s) shell.showItemInFolder(s.mp3); });
+ipcMain.handle("gallery:delete", async (e, id) => {
+  const s = fromGallery(e) && songOf(id);
+  if (!s) return null;
+  const { response } = await dialog.showMessageBox(galleryWin, { type: "question", buttons: ["Move to Recycle Bin", "Cancel"], defaultId: 1, cancelId: 1,
+    message: `Delete "${s.title}"?`, detail: `Its MP3${fs.existsSync(s.txt) ? ", lyrics file" : ""}${s.hasFL ? " and FL Studio folder" : ""} go to the Recycle Bin, so you can still get them back.` });
+  if (response !== 0) return null;
+  for (const f of [s.mp3, s.txt, s.fl]) if (fs.existsSync(f)) await shell.trashItem(f).catch((err) => console.warn(`gallery: couldn't move ${path.basename(f)} (${err.message})`));
+  console.log(`gallery: moved "${s.title}" to the Recycle Bin`);
+  return listSongs();
+});
+
+// Renders your own mix in a low-priority child process into packs-own.new, then swaps it in; the engine reloads the
+// playing pack, which crossfades in at the next section. Meanwhile the music plays on as before.
+let mixJob = null;   // { child, done, total } while rendering
+function renderMix(seed = Math.floor(Math.random() * 2 ** 31)) {
+  if (mixJob) return;
+  const tmp = ownDir() + ".new";
+  fs.rmSync(tmp, { recursive: true, force: true });
+  const child = fork(GEN, ["--seed", String(seed), "--out", tmp], { stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  try { os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW); } catch {}
+  mixJob = { child, done: 0, total: listPacks().length };
+  console.log(`own mix: rendering (seed ${seed})`);
+  child.stdout.on("data", (d) => { mixJob.done += (String(d).match(/^wrote /gm) ?? []).length; refreshTray(); });
+  child.stderr.on("data", (d) => console.warn(`own mix: ${String(d).trim()}`));
+  child.on("exit", (code) => {
+    mixJob = null;
+    if (code !== 0) { console.warn(`own mix: render stopped (exit ${code}); the music stays as it was`); fs.rmSync(tmp, { recursive: true, force: true }); refreshTray(); return; }
+    fs.rmSync(ownDir(), { recursive: true, force: true });
+    fs.renameSync(tmp, ownDir());
+    settings.ownSeed = seed; settings.ownStamp = genStamp(); saveSettings();
+    console.log("own mix: ready");
+    if (settings.ownMix) engine?.webContents.send("pack", settings.pack);
+    refreshTray();
+  });
+}
+
+// Settings window: shows the tray's view model (pushed on every refreshTray) and calls actions by name.
+// Only the names below, each with its arguments checked here; nothing it sends is a path.
+function openSettings() {
+  if (settingsWin) { settingsWin.show(); settingsWin.focus(); return; }
+  settingsWin = new BrowserWindow({
+    width: 600, height: 760, minWidth: 460, minHeight: 400, show: false, title: "VibeTunes settings", backgroundColor: "#16151a", autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
+  });
+  settingsWin.loadFile("settings.html");
+  settingsWin.once("ready-to-show", () => settingsWin.show());
+  settingsWin.on("closed", () => { settingsWin = null; });
+}
+const bool = (v) => v === true;
+const FROM_SETTINGS = {
+  setMuted: (v) => actions.setMuted(bool(v)),
+  setVolume: (v) => { if (typeof v === "number" && Number.isFinite(v)) actions.setVolume(Math.round(Math.min(1, Math.max(0, v)) * 100) / 100); },
+  setPack: (p) => actions.setPack(String(p)),
+  levelStep: (d) => { if (d === 1 || d === -1) actions.levelStep(d); },
+  setProjectStyle: (v) => actions.setProjectStyle(bool(v)),
+  forgetProjectStyle: () => actions.forgetProjectStyle(),
+  setWidget: (v) => actions.setWidget(bool(v)),
+  setSound: (k, v) => actions.setSound(String(k), v),
+  shuffleNow: () => actions.shuffleNow(),
+  setLeadMode: (m, id) => {
+    if (m === "follow" || m === "busiest") actions.setLeadMode(m);
+    else if (m === "pinned" && sessions.view().list.some((x) => x.id === id)) actions.setLeadMode(m, id);
+  },
+  setExtra: (k, v) => actions.setExtra(String(k), bool(v)),
+  setAutoLevel: (v) => actions.setAutoLevel(bool(v)),
+  setVoice: (v) => { if (v === "" || voiceList.includes(v)) actions.setVoice(v); },
+  setHotkeys: (v) => actions.setHotkeys(bool(v)),
+  setMidiOut: (p) => { if (p === null || p === settings.midiOut || midiPorts.includes(p)) actions.setMidiOut(p); },
+  setMidiBuiltin: (v) => actions.setMidiBuiltin(bool(v)),
+  setAudioOut: (id) => { if (id === "" || id === settings.audioOut || audioDevices.some((d) => d.id === id)) actions.setAudioOut(id); },
+  setOwnMix: (v) => actions.setOwnMix(bool(v)),
+  rerollMix: () => actions.rerollMix(),
+  setFlTemplate: () => actions.setFlTemplate(),
+  clearFlTemplate: () => actions.clearFlTemplate(),
+  openGallery: () => actions.openGallery(),
+  openSongs: () => actions.openSongs(),
+};
+ipcMain.on("settings:do", (e, name, ...args) => { if (e.sender === settingsWin?.webContents && Object.hasOwn(FROM_SETTINGS, name)) FROM_SETTINGS[name](...args); });
+ipcMain.on("settings:ready", (e) => { if (e.sender === settingsWin?.webContents) refreshTray(); });
+
+function openCheckin() {
+  if (checkinWin) return;
+  const W = 300, H = 182, { workArea } = screen.getPrimaryDisplay();
+  let x = workArea.x + workArea.width - W - 24, y = workArea.y + workArea.height - H - 24;
+  if (widget) { const b = widget.getBounds(); x = Math.max(workArea.x, b.x + b.width - W); y = b.y - H - 4 >= workArea.y ? b.y - H - 4 : b.y + b.height + 4; }
+  checkinWin = new BrowserWindow({
+    width: W, height: H, x, y, show: false,
+    frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
+    alwaysOnTop: true, skipTaskbar: true, hasShadow: false,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
+  });
+  checkinWin.setAlwaysOnTop(true, "floating");
+  checkinWin.loadFile("checkin.html");
+  checkinWin.once("ready-to-show", () => checkinWin.showInactive());   // a click answers; typing stays in your editor
+  checkinWin.on("closed", () => { checkinWin = null; clearTimeout(checkinTimer); });
+  checkinTimer = setTimeout(() => finishCheckin(null), CHECKIN_TIMEOUT_MS);
+  console.log("check-in: asked");
+}
+
+function finishCheckin(a) {
+  const ok = a && Object.hasOwn(ENERGY, a.energy) && Object.hasOwn(MOODS, a.mood) && AIMS.has(a.aim);
+  if (ok) settings.checkin = { energy: a.energy, mood: a.mood, aim: a.aim };
+  saveSettings();
+  fs.appendFile(checkinLog, JSON.stringify({ t: new Date().toISOString(), ...(ok ? settings.checkin : { skipped: true }) }) + "\n", () => {});
+  mood.setBaseline(baselineFor(settings.checkin));
+  console.log(`check-in: ${ok ? "answered" : "skipped"} -> ${baselineLabel()}`);
+  checkinWin?.destroy();
+  push(true);
+}
+
+// Once per work block: first event after a long quiet spell. lastActivity is saved (at most once a minute) so a restart doesn't re-ask.
+function noteActivity(now = Date.now()) {
+  if (now - settings.lastActivity > BLOCK_GAP_MS) {
+    openCheckin();
+    const prev = settings.block;
+    if (prev && !prev.song && settings.autoSong) makeSong(prev, true);   // normally already made while you were away; this covers a closed app
+    settings.block = { file: sessionlog.begin(now), song: null };
+    saveSettings();
+  }
+  if (now - settings.lastActivity > 60000) { settings.lastActivity = now; saveSettings(); }
+}
+
+function refreshTray() {   // tray + widget views
+  const m = mood.snapshot(), label = settings.muted ? "Stopped" : m.active ? VIBE_LABEL[m.vibe] : "Waiting for Claude";
+  const view = {
+    nowPlaying: settings.muted ? "Muted" : `Now spinning ${settings.pack}: ${label}`, baseline: baselineLabel(),
+    sessions: sessions.view(), intensity: settings.modelIntensity ? intensityOf(sessions.lead()).label : null, outputs: { midiOut: settings.midiOut, midiBuiltin: settings.midiBuiltin, midiPorts, audioOut: settings.audioOut, audioDevices },
+    playing: m.active, muted: settings.muted, pack: settings.pack, packs: packs(),
+    project: leadCwd() ? { name: path.basename(leadCwd()), pack: settings.projectPacks[leadCwd()] ?? null } : null, projectStyle: settings.projectStyle,
+    ownMix: settings.ownMix, ownReady: settings.ownSeed !== null, mixing: mixJob ? { done: mixJob.done, total: mixJob.total } : null,
+    hotkeys: settings.hotkeys, hotkeyList: HOTKEYS.map(([keys, label], i) => ({ keys: keysLabel(hotkeysOn[i] ?? C_A + keys[0]), label, taken: settings.hotkeys && !hotkeysOn[i] })), canUp: !!packStep(1), canDown: !!packStep(-1),
+    volume: settings.volume, widget: settings.widget, autoLevel: settings.autoLevel, coach: settings.coach, autoSong: settings.autoSong, mascot: settings.mascot, modelIntensity: settings.modelIntensity, lyrics: settings.lyrics, lyricsClaude: settings.lyricsClaude, vocals: settings.vocals, liveVocals: settings.liveVocals, callResponse: settings.callResponse, voice: settings.voice, voices: voiceList, sound: settings.sound, soundNow, recording: !!recStream, lastSong: settings.lastSong?.title ?? null, flTemplate: fs.existsSync(flTemplate()),
+  };
+  tray?.refresh(view);
+  settingsWin?.webContents.send("settings:state", view);
+  const [lo, hi] = levelRange();
+  widget?.webContents.send("state", {
+    pack: settings.pack, label, sounding: m.active && !settings.muted, vibe: m.vibe, energy: m.energy, duck: m.duck, bpm: packBpm,
+    level: levelOf(settings.pack), lo, hi, canUp: !!packStep(1), canDown: !!packStep(-1), chip: chipNow(), recording: !!recStream, mascot: settings.mascot, lyrics: settings.lyrics, vocals: settings.vocals,
+    volume: settings.volume,
+  });
+}
+
+// ---- Songs: session songs and recordings land in Music/VibeTunes ----
+const flTemplate = () => path.join(app.getPath("userData"), "fl-template.flp");   // the user's own FL project, picked in the tray
+const songsDir = () => path.join(app.getPath("music"), "VibeTunes");
+const SONG_MIN_ACTIVE_S = 10 * 60;   // a block needs this much music time before it gets a song of its own
+const stamp = (t) => { const d = new Date(t), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`; };
+const safeName = (s) => s.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").slice(0, 120);
+function freePath(base) {   // "name.mp3", or "name (2).mp3" if that's taken
+  for (let i = 1; ; i++) { const p = path.join(songsDir(), `${base}${i > 1 ? ` (${i})` : ""}.mp3`); if (!fs.existsSync(p)) return p; }
+}
+// Minimal ID3v2.3 tag (UTF-16) so players show a name, plus the story: summary as the comment, timeline as lyrics.
+// With real lyrics, those take the lyrics frame and the timeline joins the comment.
+function id3(title, notes = {}) {
+  if (notes.lyrics) notes = { summary: [notes.summary, notes.timeline].filter(Boolean).join("\n\n"), timeline: notes.lyrics };
+  const u16 = (text) => Buffer.from("\ufeff" + text, "utf16le");
+  const frame = (id, body) => { const h = Buffer.alloc(10); h.write(id, 0); h.writeUInt32BE(body.length, 4); return Buffer.concat([h, body]); };
+  const text = (id, t) => frame(id, Buffer.concat([Buffer.from([1]), u16(t)]));
+  const described = (id, t) => frame(id, Buffer.concat([Buffer.from([1]), Buffer.from("eng"), u16(""), Buffer.from([0, 0]), u16(t)]));   // COMM / USLT
+  const frames = Buffer.concat([
+    text("TIT2", title), text("TPE1", "VibeTunes"),
+    ...(notes.summary ? [described("COMM", notes.summary)] : []),
+    ...(notes.timeline ? [described("USLT", notes.timeline)] : []),
+  ]), n = frames.length;
+  return Buffer.concat([Buffer.from([0x49, 0x44, 0x33, 3, 0, 0, (n >> 21) & 0x7f, (n >> 14) & 0x7f, (n >> 7) & 0x7f, n & 0x7f]), frames]);
+}
+
+// Turn a block's log into a song. auto: the block is over (marks it done); otherwise a "so far" song on request.
+function makeSong(block, auto) {
+  if (!block?.file || songBusy || !engineReady) return false;
+  let log;
+  try { log = sessionlog.read(block.file); } catch { if (auto) block.song = "missing"; return false; }
+  const need = auto ? SONG_MIN_ACTIVE_S : 60;
+  if (log.entries.length < need) {
+    console.log(`song: block has ${log.entries.length}s of music, needs ${need}s`);
+    if (auto) { block.song = "too short"; saveSettings(); }
+    return false;
+  }
+  const count = {};
+  let lead = null, startPack = null;
+  for (const e of log.entries) { if (e.l) lead = e.l; if (e.p && !startPack) startPack = e.p; if (lead) count[lead] = (count[lead] || 0) + 1; }
+  const project = Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "session";
+  songBusy = true;
+  songJob = { block: auto ? block : null, title: `${project} – ${stamp(log.start)}`, seed: Math.floor(Math.random() * 2 ** 31),
+    log: block.file, n: log.entries.length, project, startPack: startPack ?? settings.pack };
+  console.log(`song: making "${songJob.title}" from ${Math.round(log.entries.length / 60)} min of music`);
+  engine.webContents.send("render-song", { entries: log.entries, startPack: songJob.startPack, title: songJob.title, project, seed: songJob.seed });
+  return true;
+}
+let songJob = null;
+
+// What the chip above the widget shows: a coach suggestion first, else a notice (song ready, recording saved).
+function chipNow() {
+  const s = settings.coach && coach.suggestion();
+  if (s) return { kind: "coach", text: s.text, icon: s.dir > 0 ? "▲" : "▼", applied: !!s.applied };
+  if (notice) return { kind: "notice", text: notice.text, icon: "▶" };
+  return null;
+}
+
+function showWidget(on) {
+  if (!on) { widget?.destroy(); return; }
+  if (widget) return;
+  const { workArea } = screen.getPrimaryDisplay(), W = 320, H = 80;   // extra height: Bop's head pokes above the pill
+  let pos = settings.widgetPos;
+  // still on its screen if it grew (a wider widget near the right edge): slide it back in rather than reset it
+  const home = pos && screen.getAllDisplays().find(({ workArea: a }) => pos.x >= a.x && pos.x < a.x + a.width && pos.y >= a.y && pos.y < a.y + a.height)?.workArea;
+  if (home) pos = { x: Math.min(pos.x, home.x + home.width - W), y: Math.min(pos.y, home.y + home.height - H) };
+  const visible = pos && screen.getAllDisplays().some(({ workArea: a }) => pos.x >= a.x && pos.y >= a.y && pos.x + W <= a.x + a.width && pos.y + H <= a.y + a.height);
+  if (!visible) pos = { x: workArea.x + workArea.width - W - 24, y: workArea.y + workArea.height - H - 24 };   // default: bottom right
+  widget = new BrowserWindow({
+    width: W, height: H, x: pos.x, y: pos.y, show: false,
+    frame: false, transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
+    alwaysOnTop: true, skipTaskbar: true, hasShadow: false,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
+  });
+  widget.setAlwaysOnTop(true, "floating");
+  widget.setVisibleOnAllWorkspaces(true);
+  widget.loadFile("widget.html");
+  widget.once("ready-to-show", () => widget.showInactive());   // don't steal focus from your editor
+  widget.on("moved", () => { const [x, y] = widget.getPosition(); settings.widgetPos = { x, y }; saveSettings(); });
+  widget.on("closed", () => { widget = null; });
+}
+
+function logLead() {
+  const v = sessions.view();
+  console.log(`lead (${v.mode}): ${v.lead ?? "none"}; band: ${v.band.join(", ") || "none"}${v.silent ? `; ${v.silent} silent` : ""}`);
+}
+// Style per project: the leading session's folder, and the pack saved for it (null: none, or the switch is off).
+const leadCwd = () => sessions.lead()?.cwd ?? null;
+const projectPack = () => { const p = settings.projectStyle && leadCwd() && settings.projectPacks[leadCwd()]; return p && packs().some((x) => x.name === p) ? p : null; };
+// Hotkeys (tray → Settings → Hotkeys): work from any app. Each has a first choice and maybe a backup: when another app
+// already owns a combination, the next one is used; with none free, that hotkey is shown as taken and the rest still work.
+const C_A = "CommandOrControl+Alt+";
+const HOTKEYS = [
+  [["Up"], "Push it (harder)", () => actions.levelStep(1)],
+  [["Down"], "Bring it down (softer)", () => actions.levelStep(-1)],
+  [["S"], "Shuffle now", () => actions.shuffleNow()],
+  [["M", "0"], "Mute / unmute", () => actions.setMuted(!settings.muted)],
+  [["Right"], "Volume up", () => actions.setVolume(Math.min(1, Math.round((settings.volume + 0.1) * 20) / 20))],
+  [["Left"], "Volume down", () => actions.setVolume(Math.max(0, Math.round((settings.volume - 0.1) * 20) / 20))],
+];
+let hotkeysOn = [];   // per hotkey: the combination in use, or null (all taken)
+function applyHotkeys() {
+  globalShortcut.unregisterAll();
+  hotkeysOn = HOTKEYS.map(([keys, , fn]) => (settings.hotkeys ? keys.map((k) => C_A + k).find((k) => globalShortcut.register(k, fn)) ?? null : null));
+  if (settings.hotkeys) console.log(`hotkeys: ${hotkeysOn.map((k, i) => k ?? `${HOTKEYS[i][1]} taken`).join(", ")}`);
+}
+const keysLabel = (k) => k.replace("CommandOrControl", process.platform === "darwin" ? "Cmd" : "Ctrl").replace("Up", "↑").replace("Down", "↓").replace("Right", "→").replace("Left", "←");
+
+// A new lead: log it, and mix in its project's style if it has one.
+function leadChanged() {
+  logLead();
+  const p = projectPack();
+  if (p && p !== settings.pack) { console.log(`style: ${p} for ${path.basename(leadCwd())}`); actions.setPack(p, false); }
+}
+
+function push(log = false) {
+  const s = mood.snapshot(), key = JSON.stringify(s);
+  if (key === last) return;
+  last = key;
+  if (log) console.log("mood", key);   // only on events; the per-second decay is noise
+  engine?.webContents.send("mood", s);
+  refreshTray();
+}
+
+const sendOutput = () => engine?.webContents.send("output", settings.muted || previewing ? 0 : settings.volume);
+
+// M1 field check: log event shape only — never prompt text, tool input or tool output.
+function logPayload(p) {
+  const rec = {
+    t: new Date().toISOString(), event: p.hook_event_name, keys: Object.keys(p).sort(),
+    session_id: p.session_id, agent_id: p.agent_id, tool_name: p.tool_name, effort: typeof p.effort === "string" ? p.effort : undefined,
+    notification_type: p.notification_type, cwd: p.cwd, transcript_path: p.transcript_path,
+  };
+  console.log("hook", rec.event, rec.tool_name ?? rec.notification_type ?? "", (rec.session_id || "").slice(0, 8));
+  fs.appendFile(logFile, JSON.stringify(rec) + "\n", () => {});
+}
+
+const GRACE_MS = 1500;
+const graced = new Map();   // tool_use_id -> timer for a shell call still inside its grace window
+
+// Lead shapes the bed and plays the main voice; band sessions play their own quieter voice; past the cap, silent.
+function react(p) {
+  const voice = sessions.voiceOf(p.session_id);
+  mood.onHook(p, voice === 0);
+  push(true);
+  const hit = mood.hitFor(p);
+  if (hit && voice !== null) { engine?.webContents.send("hit", { kind: hit, voice }); sessionlog.hit(hit, voice); }
+  if (hit === "win" || hit === "commit") widget?.webContents.send("celebrate");
+  if (settings.liveVocals && voice === 0) {
+    if (settings.callResponse && (p.hook_event_name === "UserPromptSubmit" || p.hook_event_name === "Stop")) callResponse(p);
+    else { const text = chopFor(p, hit); if (text) chop(text); }
+  }
+  refreshTray();
+}
+
+// Live vocal chops (extra, off by default): a word or two from your prompt, or a shout for a pass, a commit or the
+// start of a struggle, spoken by the computer's voice and played faintly on the next bar. The prompt is read here,
+// in memory, and dropped; nothing is logged or stored. At most one every 8 s; none while muted or silent.
+const CHOP_GAP_MS = 8000;
+let chopBusy = false, lastChop = 0, recentFails = [];
+function chopFor(p, hit, now = Date.now()) {
+  if (p.hook_event_name === "UserPromptSubmit" && typeof p.prompt === "string") {
+    if (Math.random() < lyrics.dropRateOf(activePack)) return lyrics.dropOf(activePack);   // the genre's own call ("house music")
+    const words = [...new Set(lyrics.analyse(p.prompt).words)].sort((a, b) => b.length - a.length).slice(0, 2);   // longest = usually the meaningful ones
+    return words.length ? words.join(", ") : lyrics.dropOf(activePack);
+  }
+  if (hit === "fail") { recentFails = [...recentFails.filter((t) => now - t < 300000), now]; return recentFails.length === 2 ? "one more time" : null; }
+  return hit === "win" ? "tests pass!" : hit === "commit" ? "shipped!" : null;
+}
+// Call and response (extra, off by default; needs live vocal chops): your prompt summed up in a short line, then
+// Claude's reply answered in another when it finishes. Lines come from lyrics.singLine (Claude writes them when
+// "Claude writes the lyrics" is on). Your call still gives way to the genre's drop now and then.
+async function callResponse(p) {
+  const user = p.hook_event_name === "UserPromptSubmit", text = user ? p.prompt : p.last_assistant_message;
+  if (typeof text !== "string" || !text.trim()) return;
+  if (user && Math.random() < lyrics.dropRateOf(activePack) / 2) { chop(lyrics.dropOf(activePack)); return; }
+  try {
+    fs.mkdirSync(lyricsCwd(), { recursive: true });
+    const line = await lyrics.singLine(text, { user, pack: activePack, claude: settings.lyricsClaude, cwd: lyricsCwd() });
+    if (line) chop(line, CR_GAP_MS);
+  } catch (e) { console.warn(`chop: skipped (${e.message})`); }
+}
+const CR_GAP_MS = 3000;   // a quick reply still gets its answer in after the call
+async function chop(text, gap = CHOP_GAP_MS) {
+  if (packs().find((p) => p.name === activePack)?.chops === false) return;   // a pack that wants quiet (extreme focus)
+  if (chopBusy || Date.now() - lastChop < gap || settings.muted || !mood.snapshot().active) { console.log("chop: skipped (busy, too soon, muted or silent)"); return; }
+  chopBusy = true; lastChop = Date.now();
+  try {
+    const [wav] = await tts.speak([{ text, rate: lyrics.rateOf(activePack) }], path.join(app.getPath("userData"), "chop-tmp"), settings.voice);
+    if (wav) { engine?.webContents.send("chop", wav); console.log(`chop: ${text.split(/[ ,]+/).length} word(s) spoken`); }   // never the words
+  } catch (err) { console.warn(`chop: skipped (${err.message})`); }
+  finally { chopBusy = false; }
+}
+
+function startServer() {
+  const server = http.createServer((req, res) => {
+    // Host check blocks web pages (DNS rebinding) from posting fake events.
+    if (req.method !== "POST" || req.url !== "/hook" || !HOSTS.has(req.headers.host)) { res.writeHead(404).end(); return; }
+    const chunks = []; let size = 0;
+    req.on("data", (c) => { size += c.length; if (size <= MAX_BODY) chunks.push(c); });
+    req.on("end", () => {
+      res.writeHead(200).end();   // empty 2xx = no-op for Claude Code; never add context or decisions
+      if (size > MAX_BODY) return;
+      let p; try { p = JSON.parse(Buffer.concat(chunks)); } catch { return; }
+      if (typeof p.cwd === "string" && path.resolve(p.cwd).toLowerCase() === lyricsCwd().toLowerCase()) return;   // our own lyrics call, not you working
+      logPayload(p);
+      if (settings.coach) coach.onHook(p);   // frustration signals; reads the prompt text in memory only
+      noteActivity();
+      transcript.watch(p.transcript_path);
+      sessionlog.transcript(p.transcript_path);   // the path only, so lyrics can find this block's words later
+      const leadBefore = sessions.lead();
+      sessions.note(p);
+      if (sessions.lead() !== leadBefore) leadChanged();
+      // Grace window: a shell call (Bash / PowerShell) only reacts if it's still running after GRACE_MS; quick ones stay silent.
+      const id = p.tool_use_id, ev = p.hook_event_name;
+      if (ev === "PreToolUse" && mood.isShell(p.tool_name) && id) {
+        // Still waiting on a permission prompt when the window ends? Then it hasn't started: stay quiet (and ducked).
+        graced.set(id, setTimeout(() => { graced.delete(id); if (!mood.waiting(p.session_id)) react(p); }, GRACE_MS));
+        return;
+      }
+      if (graced.has(id)) { clearTimeout(graced.get(id)); graced.delete(id); }   // finished (or failed) inside the window
+      react(p);
+    });
+  });
+  let tries = 0;
+  server.on("error", (e) => {
+    // the copy this launch replaced can still be letting go of the port: try again for up to 5 s
+    if (e.code === "EADDRINUSE" && ++tries <= 20) { setTimeout(() => server.listen(PORT, "127.0.0.1"), 250); return; }
+    console.error(`hook server: ${e.message}`); app.quit();
+  });
+  server.listen(PORT, "127.0.0.1", () => console.log(`listening on http://127.0.0.1:${PORT}/hook`));
+}
+
+// Typing rate only. The key's code is used for one thing: a held key auto-repeats, and only its first press
+// counts until it's let go. The codes of keys currently held are kept in memory only, never logged or stored.
+// macOS needs Accessibility; if it's declined (or the hook fails anywhere) start() throws and we run hooks-only.
+function startTyping() {
+  try {
+    const { uIOhook } = require("uiohook-napi");
+    const held = new Map();   // keycode -> its last keydown; repeats come every ~30-500 ms, so a quiet second = a missed keyup
+    uIOhook.on("keydown", (e) => {
+      const now = Date.now(), last = held.get(e.keycode);
+      held.set(e.keycode, now);
+      if (last !== undefined && now - last < 1000) return;   // auto-repeat from a held key
+      engine?.webContents.send("hit", { kind: "key", voice: 0 }); sessionlog.key(); mood.input();   // your typing is always the lead
+    });
+    uIOhook.on("keyup", (e) => held.delete(e.keycode));
+    // The mouse plays nothing; it only says you're still at it (keeps the music going). At most once a second.
+    let lastMouse = 0;
+    const mouse = () => { const now = Date.now(); if (now - lastMouse > 1000) { lastMouse = now; mood.input(now); } };
+    for (const ev of ["mousemove", "mousedown", "wheel"]) uIOhook.on(ev, mouse);
+    uIOhook.start();
+    app.on("will-quit", () => uIOhook.stop());
+    console.log("typing: on");
+  } catch (e) {
+    console.warn(`typing: off (${e.message}); running hooks-only`);
+  }
+}
+
+// name: a pack to switch to, or null for the one in settings (engine start-up).
+ipcMain.handle("pack:load", (e, name) => {
+  if (!fromEngine(e)) return null;
+  const pick = name && packs().some((p) => p.name === name) ? name : settings.pack;
+  const dir = packDir(pick), manifest = readManifest(pick);
+  const fills = Array.isArray(manifest.fills) ? manifest.fills.filter((f) => typeof f === "string" && fs.existsSync(path.join(dir, f))) : [];   // optional one-bar drum fills
+  const names = new Set([...manifest.sections.flatMap((s) => Object.values(s.files)), ...fills]);
+  return { manifest, files: Object.fromEntries([...names].map((f) => [f, fs.readFileSync(path.join(dir, f))])) };
+});
+// Real instruments for the live hits and typing (CC0 recordings in samples/vcsl): { kalimba: { "A4": bytes }, vibes: {...} }.
+ipcMain.handle("samples:load", (e) => {
+  if (!fromEngine(e)) return null;
+  const out = {};
+  for (const inst of ["kalimba", "vibes", "piano"]) {
+    const dir = path.join(__dirname, "samples", "vcsl", inst);
+    out[inst] = {};
+    for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+      const m = /_([A-G]#?\d)_/.exec(f);
+      if (m && f.endsWith(".wav")) out[inst][m[1]] ??= fs.readFileSync(path.join(dir, f));
+    }
+  }
+  // one-shots for the band in drum & bass: other sessions play recorded hats and shakers, one sound per voice
+  out.perc = {};
+  for (const [name, inst, file] of [["hat", "hihat", "HiHat_HitC_v3_rr1_Mid.wav"], ["slap", "shaker", "Mid_Shaker_Slap_rr1.wav"],
+    ["shake", "shaker", "Mid_ShakerDouble_Down_rr1.wav"], ["hat2", "hihat", "HiHat_HitC_v2_rr2_Mid.wav"]]) {
+    const f = path.join(__dirname, "samples", "vcsl", inst, file);
+    if (fs.existsSync(f)) out.perc[name] = fs.readFileSync(f);
+  }
+  return out;
+});
+const sendOutputs = () => {
+  engine?.webContents.send("midi-config", { port: settings.midiOut, builtin: settings.midiBuiltin });
+  engine?.webContents.send("audio-out", settings.audioOut);
+  engine?.webContents.send("sound", settings.sound);
+};
+ipcMain.on("engine:ready", (e) => { if (!fromEngine(e)) return; engineReady = true; last = ""; sendOutput(); sendOutputs(); push(); });
+const fromEngine = (e) => e.sender === engine?.webContents;
+// The engine couldn't load a pack (missing/corrupt audio). Go back to what's playing (or any other pack at
+// start-up) so a broken pack is never left saved. Returns the pack to try instead.
+ipcMain.handle("pack:failed", (e, name) => {
+  if (!fromEngine(e)) return null;
+  const failed = name || settings.pack;
+  console.warn(`pack: ${failed} failed to load; keeping ${activePack ?? "another pack"}`);
+  if (settings.pack === failed) {
+    const others = packs().filter((p) => p.name !== failed);
+    settings.pack = activePack && activePack !== failed ? activePack : (others.find((p) => p.name === "lofi") ?? others[0])?.name ?? failed;
+    saveSettings(); refreshTray();
+  }
+  return settings.pack;
+});
+// The engine says which pack is actually sounding (it swaps at a section boundary, so a little after you pick).
+ipcMain.on("pack:active", (e, name) => {
+  if (!fromEngine(e)) return;
+  activePack = String(name);
+  packBpm = packs().find((p) => p.name === activePack)?.bpm ?? packBpm;   // Bop dances at the pack's tempo
+  refreshTray();
+});
+// Lyrics extra: the block's words (from the transcripts it logged), fitted to the song's sections. Never throws.
+async function songLyrics(job, sections) {
+  if (!settings.lyrics || !Array.isArray(sections) || !sections.length) return null;
+  try {
+    const log = sessionlog.read(job.log), entries = log.entries.slice(0, job.n);
+    const commits = entries.reduce((n, e) => n + (e.h || []).filter(([h]) => h === "commit").length, 0);
+    fs.mkdirSync(lyricsCwd(), { recursive: true });
+    const r = await lyrics.makeLyrics({ files: sessionlog.transcriptsOf(log.entries), start: log.start, times: entries.map((e) => e.t), sections,
+      project: job.project, seed: job.seed, commits, claude: settings.lyricsClaude, cwd: lyricsCwd() });
+    console.log(r ? `lyrics: ${r.parts.length} sections (${r.by === "claude" ? "written by Claude" : "local"})` : "lyrics: no words found for this block");
+    return r;
+  } catch (err) { console.warn(`lyrics: skipped (${err.message})`); return null; }
+}
+// Claude-written lyrics run `claude` here: an empty folder, so its own hooks (if any) are recognised and ignored.
+const lyricsCwd = () => path.join(app.getPath("userData"), "lyrics-cwd");
+
+// Mid-render, once the song's sections are laid out: the lyrics for them (a session song makes them now; an FL export
+// reuses its song's), plus each line spoken by the computer's voice when Sing the lyrics is on.
+// -> null, or { parts, vocals: [{ p, l, bytes }] } (part and line index, WAV bytes).
+ipcMain.handle("song:words", async (e, sections) => {
+  if (!fromEngine(e) || !settings.lyrics) return null;
+  let parts = null;
+  if (songJob) { songJob.lyr = await songLyrics(songJob, sections); parts = songJob.lyr?.parts; }
+  else if (flJob) parts = flJob.lyrics;
+  if (!parts?.length) return null;
+  const vocals = [];
+  if (settings.vocals) {
+    const lines = parts.flatMap((part, p) => part.lines.map((text, l) => ({ p, l, text, rate: lyrics.rateOf(part.pack) })));
+    try {
+      const wavs = await tts.speak(lines, path.join(app.getPath("userData"), "vocals-tmp"), settings.voice);
+      lines.forEach((x, i) => { if (wavs[i]) vocals.push({ p: x.p, l: x.l, bytes: wavs[i] }); });
+      console.log(`vocals: ${vocals.length} of ${lines.length} lines spoken`);
+    } catch (err) { console.warn(`vocals: skipped (${err.message})`); }
+  }
+  return { parts, vocals };
+});
+
+ipcMain.handle("song:save", async (e, { title, bytes, summary, timeline }) => {
+  if (!fromEngine(e) || !songJob) return null;
+  const job = songJob, lyr = job.lyr ?? null;   // made mid-render (song:words)
+  fs.mkdirSync(songsDir(), { recursive: true });
+  const file = freePath(safeName(`VibeTunes – ${title}`)), notes = { summary: String(summary || ""), timeline: String(timeline || ""), lyrics: lyr?.text };
+  fs.writeFileSync(file, Buffer.concat([id3(String(title), notes), Buffer.from(bytes)]));
+  // Track notes next to the song, easy to paste wherever you share it.
+  fs.writeFileSync(file.replace(/\.mp3$/, ".txt"), `${title}\n${notes.summary}\n\n${notes.timeline}\n${lyr ? `\nLYRICS\n\n${lyr.text}\n` : ""}`);
+  if (job.block) job.block.song = file;
+  const { log, n, seed, title: t, project, startPack } = job;
+  settings.lastSong = { block: log, n, seed, title: t, project, startPack, file, lyrics: lyr?.parts ?? null };   // the FL export puts the same lyrics in its MIDI
+  saveSettings();
+  songJob = null; songBusy = false;
+  notice = { text: "Your set is ready", file };
+  console.log(`song: saved ${file}`);
+  refreshTray();
+  return file;
+});
+let flJob = null;
+const stemFile = (index, name) => `${String(index).padStart(2, "0")} ${safeName(String(name))}.wav`;
+ipcMain.handle("fl:stem", (e, { index, name, data, sampleRate }) => {
+  if (!fromEngine(e) || !flJob) return false;
+  flexport.writeWav(path.join(flJob.folder, stemFile(index, name)), data, sampleRate);
+  return true;
+});
+ipcMain.handle("fl:finish", (e, r) => {
+  if (!fromEngine(e) || !flJob) return null;
+  const midiName = safeName(`${flJob.title}.mid`);
+  const tracks = flexport.writeMidi(path.join(flJob.folder, midiName), { title: flJob.title, bpm: r.bpm, notes: r.notes, markers: r.markers, lyrics: flJob.lyrics });
+  let flpName = null, placed = [];
+  if (fs.existsSync(flTemplate())) {
+    try {
+      flpName = safeName(`${flJob.title}.flp`);
+      const stems = r.stems.map((name, i) => ({ name, file: path.join(flJob.folder, stemFile(i + 1, name)) }));
+      placed = flexport.writeFlp(path.join(flJob.folder, flpName), fs.readFileSync(flTemplate()), { title: flJob.title, stems, bpm: r.bpm, seconds: r.seconds });
+    } catch (err) { console.warn(`fl: no .flp (${err.message}); stems + MIDI only`); flpName = null; }
+  }
+  flexport.writeReadme(path.join(flJob.folder, "README.txt"), { ...r, title: flJob.title, tracks, midiName, flpName, placed, lyrics: flJob.lyrics });
+  console.log(`fl: saved ${flJob.folder} (${r.stems.length} stems, MIDI: ${tracks.join(", ")}${flpName ? `, ${flpName} with ${placed.join(", ")}` : ""})`);
+  notice = { text: "FL Studio export ready", file: flJob.folder };
+  flJob = null; songBusy = false;
+  refreshTray();
+  return true;
+});
+ipcMain.on("fl:failed", (e, msg) => {
+  if (!fromEngine(e)) return;
+  console.warn(`fl: export failed (${msg})`);
+  flJob = null; songBusy = false;
+});
+ipcMain.on("song:failed", (e, msg) => {
+  if (!fromEngine(e)) return;
+  console.warn(`song: failed (${msg})`);
+  if (songJob?.block) { songJob.block.song = "failed"; saveSettings(); }
+  songJob = null; songBusy = false;
+});
+ipcMain.on("record:data", (e, bytes) => { if (fromEngine(e) && recStream) { recStream.write(Buffer.from(bytes)); recBytes += bytes.length; } });
+ipcMain.on("record:end", (e) => {
+  if (!fromEngine(e) || !recStream) return;
+  const file = recFile, kept = recBytes > 0;
+  recStream.end(() => { if (!kept) fs.rm(file, { force: true }, () => {}); });
+  recStream = null;
+  notice = kept ? { text: "Recording saved", file } : null;
+  console.log(kept ? `recording: saved ${file}` : "recording: nothing to keep (it was silent)");
+  refreshTray();
+});
+ipcMain.on("midi:ports", (e, names) => { if (fromEngine(e) && Array.isArray(names)) { midiPorts = names.map(String); console.log(`midi ports: ${midiPorts.join(", ") || "none"}`); refreshTray(); } });
+ipcMain.on("audio:devices", (e, list) => { if (fromEngine(e) && Array.isArray(list)) { audioDevices = list.map((d) => ({ id: String(d.id), name: String(d.name) })); console.log(`audio outputs: ${audioDevices.map((d) => d.name).join(", ") || "none"}`); refreshTray(); } });
+
+const actions = {
+  setMuted(v) { settings.muted = v; if (v) mood.setManual(false); saveSettings(); sendOutput(); refreshTray(); },
+  setVolume(v) { settings.volume = v; saveSettings(); sendOutput(); refreshTray(); },
+  // chisle: reloading the engine page swaps packs with a ~1s gap; crossfade if that gap bothers.
+  // Switching packs: the engine loads it in the background and crossfades at the next section boundary.
+  // remember: a pick you made (not auto-level or a project's own style coming back), saved for the leading project
+  setPack(p, remember = true) {
+    if (!packs().some((x) => x.name === p)) return;
+    if (remember && settings.projectStyle && leadCwd()) { settings.projectPacks[leadCwd()] = p; saveSettings(); refreshTray(); }
+    if (p === settings.pack) return;
+    settings.pack = p; saveSettings();
+    coach.levelChanged();
+    engine?.webContents.send("pack", p);
+    console.log(`pack: ${p} (level ${levelOf(p) ?? "none"})`);
+    refreshTray();
+  },
+  levelStep(dir, remember = true) { const p = packStep(dir); if (p) actions.setPack(p, remember); },
+  setHotkeys(v) { settings.hotkeys = v; saveSettings(); applyHotkeys(); refreshTray(); },
+  setOwnMix(v) { settings.ownMix = v; saveSettings(); if (v && settings.ownSeed === null) renderMix(); else engine?.webContents.send("pack", settings.pack); refreshTray(); },
+  rerollMix() { if (settings.ownMix) renderMix(); },
+  setProjectStyle(v) { settings.projectStyle = v; saveSettings(); if (v) leadChanged(); refreshTray(); },
+  forgetProjectStyle() { if (leadCwd()) { delete settings.projectPacks[leadCwd()]; saveSettings(); refreshTray(); } },
+  setAutoLevel(v) { settings.autoLevel = v; saveSettings(); refreshTray(); },
+  // Extras: on/off switches for everything beyond the soundtrack itself.
+  setExtra(key, v) { if (["coach", "autoSong", "mascot", "modelIntensity", "lyrics", "lyricsClaude", "vocals", "liveVocals", "callResponse"].includes(key)) { settings[key] = v; saveSettings(); push(); refreshTray(); } },
+  // Settings: optional MIDI out to your own synths, and which audio device plays the built-in sound.
+  // Sound options. key: melody | typing | mood | shuffle | fills; anything unknown is ignored.
+  setSound(key, v) {
+    const ok = { melody: ["auto", "on", "low", "off"], typing: ["auto", "kalimba", "low", "off"], mood: ["balanced", "brighter", "darker"], shuffle: [true, false], fills: [true, false] }[key];
+    if (!ok?.includes(v)) return;
+    settings.sound = { ...settings.sound, [key]: v }; saveSettings(); sendOutputs(); refreshTray();
+  },
+  shuffleNow() { engine?.webContents.send("shuffle"); },
+  setVoice(name) { settings.voice = String(name || ""); saveSettings(); refreshTray(); },
+  setMidiOut(name) { settings.midiOut = name; saveSettings(); sendOutputs(); refreshTray(); },
+  setMidiBuiltin(v) { settings.midiBuiltin = v; saveSettings(); sendOutputs(); refreshTray(); },
+  setAudioOut(id) { settings.audioOut = id; saveSettings(); sendOutputs(); refreshTray(); },
+  setWidget(v) { settings.widget = v; saveSettings(); showWidget(v); refreshTray(); console.log(`widget: ${v ? "shown" : "hidden"}`); },
+  // Widget button: stop = mute; play = unmute and keep playing even with no Claude activity, until stopped.
+  togglePlay() {
+    const sounding = mood.snapshot().active && !settings.muted;
+    mood.setManual(!sounding);
+    actions.setMuted(sounding);
+    push();
+  },
+  checkin: () => openCheckin(),
+  // Record what you hear to an MP3 (silent and muted stretches are skipped). Not remembered across restarts.
+  setRecording(on) {
+    if (on && !recStream) {
+      fs.mkdirSync(songsDir(), { recursive: true });
+      recFile = freePath(safeName(`VibeTunes recording ${stamp(Date.now())}`));
+      recStream = fs.createWriteStream(recFile);
+      recStream.write(id3(`VibeTunes recording ${stamp(Date.now())}`));
+      recBytes = 0;
+      engine?.webContents.send("record", true);
+    } else if (!on && recStream) engine?.webContents.send("record", false);   // the engine flushes, then sends record:end
+    refreshTray();
+  },
+  // FL Studio export of the last song: re-rendered from its log with the same seed, as stems + MIDI + README.
+  exportFL() {
+    const ls = settings.lastSong;
+    if (!ls || songBusy || !engineReady) { console.log(`fl: ${!ls ? "make a song first" : "busy, try again in a minute"}`); return; }
+    let entries;
+    try { entries = sessionlog.read(ls.block).entries.slice(0, ls.n); } catch { console.warn("fl: that song's session log is gone"); return; }
+    fs.mkdirSync(songsDir(), { recursive: true });
+    let folder = path.join(songsDir(), safeName(`VibeTunes – ${ls.title} (FL Studio)`));
+    for (let i = 2; fs.existsSync(folder); i++) folder = path.join(songsDir(), safeName(`VibeTunes – ${ls.title} (FL Studio) (${i})`));
+    fs.mkdirSync(folder);
+    songBusy = true;
+    flJob = { folder, title: ls.title, lyrics: Array.isArray(ls.lyrics) ? ls.lyrics : null };
+    console.log(`fl: exporting "${ls.title}"`);
+    engine.webContents.send("export-fl", { entries, startPack: ls.startPack, project: ls.project, seed: ls.seed, title: ls.title });
+  },
+  // Pick an FL project to use as the template for .flp exports: one where a VibeTunes export's stems sit in the Playlist.
+  async setFlTemplate() {
+    const fl = path.join(app.getPath("documents"), "Image-Line", "FL Studio", "Projects");
+    const { canceled, filePaths } = await dialog.showOpenDialog({ title: "FL Studio template", defaultPath: fs.existsSync(fl) ? fl : undefined, filters: [{ name: "FL Studio project", extensions: ["flp"] }], properties: ["openFile"] });
+    if (canceled || !filePaths[0]) return;
+    try {
+      const buf = fs.readFileSync(filePaths[0]), stems = flexport.flpTemplateStems(buf).map((f) => f.stem);
+      fs.writeFileSync(flTemplate(), buf);
+      console.log(`fl: template set from ${filePaths[0]} (audio clips: ${stems.join(", ")})`);
+      dialog.showMessageBox({ message: "FL Studio template set", detail: `FL Studio exports now include a .flp project. Clips found: ${stems.join(", ")}.` });
+    } catch (err) { dialog.showMessageBox({ type: "warning", message: "Can't use that project as a template", detail: err.message }); }
+    refreshTray();
+  },
+  clearFlTemplate() { fs.rmSync(flTemplate(), { force: true }); refreshTray(); },
+  makeSongNow() { if (!makeSong(settings.block, false)) console.log("song: nothing to make yet (needs a minute of music in this block)"); },
+  openSongs() { fs.mkdirSync(songsDir(), { recursive: true }); shell.openPath(songsDir()); },
+  openGallery: () => openGallery(),
+  openSettings: () => openSettings(),
+  // Lead mode: "follow" (session you last prompted), "busiest", or "pinned" to one session id (not saved: ids don't outlive a session).
+  setLeadMode(m, id) {
+    sessions.setMode(m, id);
+    if (m !== "pinned") { settings.leadMode = m; saveSettings(); }
+    leadChanged(); push(); refreshTray();
+  },
+  quit: () => app.quit(),
+};
+ipcMain.on("checkin:done", (e, a) => { if (checkinWin && e.sender === checkinWin.webContents) finishCheckin(a); });
+ipcMain.on("widget:toggle", () => actions.togglePlay());
+const fromWidget = (e) => e.sender === widget?.webContents;
+// Chip buttons: "yes" (accept the suggestion / play the song) or "no" (dismiss).
+ipcMain.on("chip", (e, answer) => {
+  const c = chipNow();
+  if (!fromWidget(e) || !c) return;
+  if (c.kind === "coach") {
+    const s = coach.suggestion();
+    if (answer === "yes" && !s.applied) actions.levelStep(s.dir); else coach.dismiss();
+  } else {
+    if (answer === "yes") shell.openPath(notice.file);
+    notice = null;
+  }
+  refreshTray();
+});
+ipcMain.on("widget:level", (e, dir) => { if (e.sender === widget?.webContents && (dir === 1 || dir === -1)) actions.levelStep(dir); });
+// The DJ mixed in a new track: mark it with a drop.
+ipcMain.on("dj:track", (e) => { if (fromEngine(e) && settings.liveVocals) { const d = lyrics.dropOf(activePack); if (d) chop(d); } });
+ipcMain.on("widget:shuffle", (e) => { if (fromWidget(e)) actions.shuffleNow(); });
+// Volume slider: heard live while dragging; saved (and the tray updated) once you let go.
+ipcMain.on("widget:volume", (e, v, done) => {
+  if (!fromWidget(e) || typeof v !== "number" || !Number.isFinite(v)) return;
+  settings.volume = Math.round(Math.min(1, Math.max(0, v)) * 100) / 100;
+  sendOutput();
+  if (done) { saveSettings(); refreshTray(); }
+});
+ipcMain.on("sound:now", (e, picks) => { if (fromEngine(e)) { soundNow = picks && typeof picks === "object" ? { melody: String(picks.melody), typing: String(picks.typing), mood: String(picks.mood) } : null; refreshTray(); } });
+ipcMain.on("widget:lyrics", (e) => { if (fromWidget(e)) actions.setExtra("lyrics", !settings.lyrics); });
+ipcMain.on("widget:hide", () => actions.setWidget(false));
+ipcMain.on("widget:settings", (e) => { if (fromWidget(e)) openSettings(); });
+ipcMain.on("widget:ready", () => refreshTray());
+
+app.whenReady().then(async () => {
+  if (!(await takeOver())) { console.log("The running VibeTunes didn't quit. Use Quit VibeTunes in its tray menu, then try again."); app.exit(1); return; }
+  // Only the engine page gets MIDI and output-device names; nothing else is ever granted. Electron files even a plain
+  // requestMIDIAccess() as "midiSysex"; the engine never sends SysEx, only notes and all-notes-off.
+  const MIDI = new Set(["midi", "midiSysex"]);
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(wc === engine?.webContents && MIDI.has(perm)));
+  session.defaultSession.setPermissionCheckHandler((wc, perm) => wc === engine?.webContents && (MIDI.has(perm) || perm === "media" || perm === "speaker-selection"));
+  logFile = path.join(app.getPath("userData"), "hooks.jsonl");
+  settingsFile = path.join(app.getPath("userData"), "settings.json");
+  checkinLog = path.join(app.getPath("userData"), "checkins.jsonl");
+  sessionlog.init(path.join(app.getPath("userData"), "sessions"));
+  loadSettings();
+  mood.setBaseline(baselineFor(settings.checkin));
+  sessions.setMode(settings.leadMode === "busiest" ? "busiest" : "follow");
+  // Still inside the last work block (restarted within 30 min)? Keep logging into it.
+  if (settings.block?.file && Date.now() - settings.lastActivity <= BLOCK_GAP_MS) sessionlog.resume(settings.block.file);
+  console.log(`payload log: ${logFile}\npack: ${settings.pack} (available: ${packs().map((p) => p.name).join(", ")})`);
+  tray = createTray(actions);
+  refreshTray();
+  showWidget(settings.widget);
+  engine = new BrowserWindow({
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true, sandbox: true,
+      autoplayPolicy: "no-user-gesture-required",
+      backgroundThrottling: false,
+    },
+  });
+  engine.webContents.on("console-message", (e) => console.log("[engine]", e.message));
+  engine.loadFile("engine.html");
+  startServer();
+  startTyping();
+  applyHotkeys();
+  // your own mix: first run, or the generator has new sounds since the last render (same seed, so it stays yours)
+  setTimeout(() => {
+    if (settings.ownMix && (settings.ownSeed === null || settings.ownStamp !== genStamp() || !fs.existsSync(ownDir()))) renderMix(settings.ownSeed ?? undefined);
+  }, 15000);
+  if (process.env.VIBETUNES_OPEN === "gallery") openGallery();   // for testing: these windows without the tray
+  if (process.env.VIBETUNES_OPEN === "settings") openSettings();
+  tts.voices().then((v) => { voiceList = v; refreshTray(); }).catch((err) => console.warn(`voices: none found (${err.message})`));
+  setInterval(() => {
+    const energyOf = transcript.poll();
+    if (sessions.tick()) { leadChanged(); refreshTray(); }
+    mood.setTokenEnergy(energyOf(sessions.lead()?.transcript));
+    mood.setIntensity(settings.modelIntensity ? intensityOf(sessions.lead()).value : 0.5);
+    mood.tick();
+    push();
+    // Only time when Claude is working and the music is audible counts (not Play-with-no-Claude, not muted).
+    const snap = mood.snapshot();
+    const sug = settings.coach && coach.tick({ ...snap, active: snap.active && !settings.muted && mood.claudeActive() }, settings.checkin?.aim, (d) => levelOf(settings.pack) !== null && !!packStep(d));   // off the dial: no suggestions
+    if (sug) {
+      console.log(`coach: ${sug.dir > 0 ? "harder" : "softer"} (${sug.reason})${settings.autoLevel ? ", auto-adjusting" : ""}`);
+      if (settings.autoLevel) { coach.applied(); actions.levelStep(sug.dir, false); }
+    }
+    const ck = JSON.stringify(chipNow());
+    if (ck !== lastChip) { lastChip = ck; refreshTray(); }
+    sessionlog.tick(Date.now(), { ...snap, active: snap.active && !settings.muted }, activePack, sessions.view().lead);
+    // Block over (30 min without Claude)? Make its song, once.
+    if (settings.autoSong && settings.block && !settings.block.song && Date.now() - settings.lastActivity > BLOCK_GAP_MS) makeSong(settings.block, true);
+  }, 1000);
+});
+
+app.on("will-quit", () => { recStream?.end(); globalShortcut.unregisterAll(); mixJob?.child.kill(); });   // a recording cut short is still a playable MP3
+app.on("window-all-closed", () => {});   // lives in the tray; quit from its menu

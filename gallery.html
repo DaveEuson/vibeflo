@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; media-src file:">
+  <title>VibeTunes songs</title>
+  <style>
+    :root { --bg: #16151a; --card: #201f25; --fg: #f4f1ea; --dim: #a8a39a; --chip: #2e2c34; --chip-hi: #3c3a44; --accent: #f5a623; --danger: #e0645c; }
+    html, body { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    header { position: sticky; top: 0; z-index: 1; display: flex; gap: 10px; align-items: center; padding: 14px 16px 10px; background: var(--bg); border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+    h1 { margin: 0; font-size: 15px; font-weight: 600; flex: 1; }
+    h1 small { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--dim); }
+    select, button { font: inherit; color: inherit; background: var(--chip); border: 0; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+    select:hover, button:hover { background: var(--chip-hi); }
+    button:focus-visible, select:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+    main { padding: 10px 12px 16px; display: grid; gap: 8px; }
+    .song { background: var(--card); border-radius: 12px; padding: 10px 12px; }
+    .top { display: flex; gap: 10px; align-items: center; }
+    .play { width: 34px; height: 34px; padding: 0; border-radius: 50%; flex: none; font-size: 13px; }
+    .song.on .play { background: var(--accent); color: #1b1a1f; }
+    .meta { flex: 1; min-width: 0; }
+    .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sub { color: var(--dim); font-size: 12px; margin-top: 1px; }
+    .badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: var(--chip); color: var(--fg); font-size: 11px; }
+    .acts { display: flex; gap: 6px; flex: none; }
+    .acts button { padding: 5px 8px; font-size: 12px; }
+    .acts .del:hover { background: var(--danger); color: #1b1a1f; }
+    .seek { display: none; width: 100%; margin: 8px 0 0; accent-color: var(--accent); }
+    .song.on .seek { display: block; }
+    pre { display: none; margin: 10px 0 2px; padding: 10px; border-radius: 8px; background: var(--bg); color: var(--dim); white-space: pre-wrap; font: 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; max-height: 320px; overflow: auto; }
+    .song.open pre { display: block; }
+    .empty { color: var(--dim); text-align: center; padding: 40px 16px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Songs<small id="count"></small></h1>
+    <select id="project" aria-label="Show songs from"><option value="">All projects</option></select>
+  </header>
+  <main id="list" aria-live="polite"></main>
+  <audio id="player" preload="none"></audio>
+  <script src="gallery.js"></script>
+</body>
+</html>

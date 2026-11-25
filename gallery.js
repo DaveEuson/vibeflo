@@ -1,0 +1,66 @@
+// Song gallery: lists the songs main sends (newest first), plays one at a time, and asks main to show or delete one by
+// its id. The live music fades out while a song plays here (vt.galleryPlaying).
+const $ = (id) => document.getElementById(id);
+const player = $("player");
+let songs = [], playing = null;   // playing: the id of the song in the player
+const lengths = {};                 // by file URL: read once
+
+const time = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "");
+const when = (ms) => new Date(ms).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+function render() {
+  const pick = $("project").value, shown = songs.filter((s) => !pick || s.project === pick);
+  $("count").textContent = `${shown.length} of ${songs.length}`;
+  $("list").replaceChildren(...(shown.length ? shown.map(row) : [el("p", { className: "empty", textContent: songs.length ? "No songs from this project." : "No songs yet. Make your set from the tray: Songs → Make your set from this session." })]));
+}
+
+function row(s) {
+  const card = el("article", { className: `song${s.id === playing ? " on" : ""}` });
+  const play = el("button", { className: "play", textContent: s.id === playing && !player.paused ? "❚❚" : "▶", ariaLabel: `Play ${s.title}` });
+  const length = el("span", { textContent: lengths[s.url] ?? "" });
+  const meta = el("div", { className: "meta" },
+    el("div", { className: "title", textContent: s.project || s.title, title: s.title }),
+    el("div", { className: "sub" }, when(s.date), " · ", length, ...(s.hasFL ? [el("span", { className: "badge", textContent: "FL Studio" })] : [])));
+  const words = el("button", { textContent: "Lyrics", ariaExpanded: "false", disabled: !s.text });
+  const show = el("button", { textContent: "Show", title: "Show in folder" });
+  const del = el("button", { className: "del", textContent: "Delete", title: "Move to the Recycle Bin" });
+  const seek = el("input", { className: "seek", type: "range", min: 0, max: 1000, value: 0, ariaLabel: "Position" });
+  card.append(el("div", { className: "top" }, play, meta, el("div", { className: "acts" }, words, show, del)), seek, el("pre", { textContent: s.text }));
+
+  // its length, read from the file's header only
+  if (!(s.url in lengths)) {
+    const probe = new Audio(); probe.preload = "metadata"; probe.src = s.url;
+    probe.onloadedmetadata = () => { length.textContent = lengths[s.url] = time(probe.duration); probe.removeAttribute("src"); };
+  }
+
+  play.onclick = () => {
+    if (playing === s.id) { player.paused ? player.play() : player.pause(); return; }
+    playing = s.id; player.src = s.url; player.play(); render();
+  };
+  seek.oninput = () => { if (playing === s.id && player.duration) player.currentTime = (seek.value / 1000) * player.duration; };
+  words.onclick = () => { const open = card.classList.toggle("open"); words.ariaExpanded = String(open); };
+  show.onclick = () => vt.galleryReveal(s.id);
+  del.onclick = async () => {
+    if (playing === s.id) { player.pause(); player.removeAttribute("src"); playing = null; }
+    const list = await vt.galleryDelete(s.id);   // main asks first; null = kept
+    if (list) { songs = list; fillProjects(); render(); }
+  };
+  card.dataset.id = s.id;
+  return card;
+}
+
+function fillProjects() {
+  const keep = $("project").value, names = [...new Set(songs.map((s) => s.project).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  $("project").replaceChildren(el("option", { value: "", textContent: "All projects" }), ...names.map((n) => el("option", { value: n, textContent: n })));
+  $("project").value = names.includes(keep) ? keep : "";
+}
+
+const playButton = () => document.querySelector(`.song[data-id="${playing}"] .play`);
+player.onplay = () => { vt.galleryPlaying(true); const b = playButton(); if (b) b.textContent = "❚❚"; };
+player.onpause = () => { vt.galleryPlaying(false); const b = playButton(); if (b) b.textContent = "▶"; };
+player.onended = () => player.onpause();
+player.ontimeupdate = () => { const r = document.querySelector(`.song[data-id="${playing}"] .seek`); if (r && player.duration) r.value = Math.round((player.currentTime / player.duration) * 1000); };
+$("project").onchange = render;
+
+vt.galleryList().then((list) => { songs = list; fillProjects(); render(); });

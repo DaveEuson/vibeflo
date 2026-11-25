@@ -1,0 +1,111 @@
+// Settings window: everything the tray used to hold. Main pushes the tray's view model; each control calls an action by
+// name (main checks the name and its arguments). Rebuilt on each change, keeping focus; held while the volume drags.
+const $ = (id) => document.getElementById(id);
+const act = (name, ...args) => vt.settingsDo(name, ...args);
+let last = "", pending = null, dragging = false;
+
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== false)); return e; };
+const row = (label, sub, ctl, on = true) =>
+  el("div", { className: `row${on ? "" : " off"}` }, el("div", { className: "text" }, el("div", { textContent: label }), sub ? el("div", { className: "sub", textContent: sub }) : null), el("div", { className: "ctl" }, ...[ctl].flat()));
+const toggle = (id, label, sub, checked, fn, on = true) => {
+  const box = el("input", { id, type: "checkbox", className: "switch", role: "switch", checked: !!checked, disabled: !on, ariaLabel: label });
+  box.onchange = () => fn(box.checked);
+  return row(label, sub, box, on);
+};
+// opts: [[value, label]]; values are strings
+const choose = (id, label, sub, opts, value, fn, on = true) => {
+  const sel = el("select", { id, disabled: !on, ariaLabel: label }, ...opts.map(([v, t]) => el("option", { value: v, textContent: t })));
+  sel.value = value;
+  sel.onchange = () => fn(sel.value);
+  return row(label, sub, sel, on);
+};
+const button = (id, text, fn, on = true) => { const b = el("button", { id, textContent: text, disabled: !on }); b.onclick = fn; return b; };
+const section = (title, ...rows) => el("section", {}, el("h2", { textContent: title }), ...rows.flat());
+
+// Your own mix: a switch plus Reroll (a fresh seed), with the render's progress while it runs.
+function ownMixRow(s) {
+  const sub = s.mixing ? `making your loops: ${s.mixing.done} of ${s.mixing.total} packs (the music plays on)`
+    : !s.ownMix ? "off: the same loops every install gets" : s.ownReady ? "every pack's loops made for this computer" : "your loops start rendering shortly";
+  const box = el("input", { id: "ownMix", type: "checkbox", className: "switch", role: "switch", checked: !!s.ownMix, ariaLabel: "Your own mix" });
+  box.onchange = () => act("setOwnMix", box.checked);
+  return row("Your own mix", sub, [button("reroll", "Reroll", () => act("rerollMix"), s.ownMix && s.ownReady && !s.mixing), box]);
+}
+
+function render(s) {
+  const ss = s.sessions, o = s.outputs, so = s.sound;
+  $("now").textContent = [s.nowPlaying, ss.lead && `Lead: ${ss.lead}${s.intensity ? ` (${s.intensity})` : ""}`, ss.band.length && `Band: ${ss.band.join(", ")}`].filter(Boolean).join(" · ");
+
+  const vol = el("input", { id: "volume", type: "range", min: 0, max: 100, value: Math.round(s.volume * 100), ariaLabel: "Volume" });
+  const volText = el("span", { textContent: `${Math.round(s.volume * 100)}%` });
+  vol.oninput = () => { volText.textContent = `${vol.value}%`; };
+  vol.onchange = () => act("setVolume", vol.value / 100);
+  vol.onpointerdown = () => { dragging = true; };
+
+  const leadOpts = [["follow", "Follow me"], ["busiest", "Busiest"], ...ss.list.map((x, i) => [`pin${i}`, `Pin: ${x.name}`])];
+  const pinIx = ss.mode === "pinned" ? ss.list.findIndex((x) => x.id === ss.pinned) : -1;
+
+  const ports = [...o.midiPorts, ...(o.midiOut && !o.midiPorts.includes(o.midiOut) ? [o.midiOut] : [])];
+  const devices = [...o.audioDevices, ...(o.audioOut && !o.audioDevices.some((d) => d.id === o.audioOut) ? [{ id: o.audioOut, name: "Saved device (not connected)" }] : [])];
+  const voices = [...new Set([...s.voices, ...(s.voice ? [s.voice] : [])])];
+
+  $("main").replaceChildren(
+    section("Music",
+      choose("pack", "Pack", "the level dial: + harder, − softer", s.packs.map((p) => [p.name, p.level === null ? p.name : `${p.level > 0 ? "+" : ""}${p.level}  ${p.name}`]), s.pack, (v) => act("setPack", v)),
+      ownMixRow(s),
+      row("Level", "one step along the dial", [button("down", "Bring it down", () => act("levelStep", -1), s.canDown), button("up", "Push it", () => act("levelStep", 1), s.canUp)]),
+      toggle("projectStyle", "Style per project", "each project keeps the pack you pick while it leads", s.projectStyle, (v) => act("setProjectStyle", v)),
+      s.projectStyle && s.project ? row(`Leading session's folder: ${s.project.name}`, `${s.project.pack ? `its style: ${s.project.pack}` : "no style saved yet: the pack you pick now becomes its style"} · only the folder name is used`, button("forget", "Forget", () => act("forgetProjectStyle"), !!s.project.pack)) : null,
+      row("Volume", null, [vol, volText]),
+      toggle("muted", "Mute", null, s.muted, (v) => act("setMuted", v)),
+      toggle("widget", "Floating widget", null, s.widget, (v) => act("setWidget", v))),
+    section("Sound",
+      choose("melody", "Melody", null, [["auto", "Pack default"], ["on", "On"], ["low", "Low and quiet"], ["off", "Off"]], so.melody, (v) => act("setSound", "melody", v)),
+      choose("typing", "Typing sound", null, [["auto", "Pack default"], ["kalimba", "Kalimba"], ["low", "Low vibraphone"], ["off", "Off"]], so.typing, (v) => act("setSound", "typing", v)),
+      choose("mood", "Mood", null, [["balanced", "Balanced"], ["brighter", "Brighter (more major)"], ["darker", "Darker (more minor)"]], so.mood, (v) => act("setSound", "mood", v)),
+      toggle("fills", "Fills, breakdowns and variations", "drum fills, the odd breakdown, parts dropping in and out", so.fills !== false, (v) => act("setSound", "fills", v)),
+      toggle("shuffle", "Shuffle every track", "new picks about every 5 minutes; Off stays off", so.shuffle, (v) => act("setSound", "shuffle", v)),
+      row("Shuffle now", s.soundNow ? `last: melody ${s.soundNow.melody} · typing ${s.soundNow.typing} · ${s.soundNow.mood}` : null, button("shuffleNow", "Shuffle", () => act("shuffleNow")))),
+    section("Sessions",
+      choose("lead", "Who leads", { follow: "the session you last prompted", busiest: "the most active over the last minute", pinned: "this one, until you change it" }[ss.mode] + (ss.list.length ? "" : " · no sessions to pin yet"), leadOpts, pinIx >= 0 ? `pin${pinIx}` : ss.mode === "pinned" ? "follow" : ss.mode,
+        (v) => (v.startsWith("pin") ? act("setLeadMode", "pinned", ss.list[+v.slice(3)].id) : act("setLeadMode", v)))),
+    section("Songs and vocals",
+      toggle("autoSong", "Make your set after each session", null, s.autoSong, (v) => act("setExtra", "autoSong", v)),
+      toggle("lyrics", "Lyrics in session songs", "from your prompts and Claude's replies; check them before sharing", s.lyrics, (v) => act("setExtra", "lyrics", v)),
+      toggle("lyricsClaude", "Claude writes the lyrics", "sends the key words to Claude; off: made on this computer", s.lyricsClaude, (v) => act("setExtra", "lyricsClaude", v), s.lyrics),
+      toggle("vocals", "Sing the lyrics", "your computer's voice, in the song and its FL export", s.vocals, (v) => act("setExtra", "vocals", v), s.lyrics),
+      toggle("liveVocals", "Live vocal chops", "faint words from your prompt, spoken as you work", s.liveVocals, (v) => act("setExtra", "liveVocals", v)),
+      toggle("callResponse", "Call and response", "a line for your prompt, an answer from Claude's reply", s.callResponse, (v) => act("setExtra", "callResponse", v), s.liveVocals),
+      choose("voice", "Singing voice", null, [["", "System default"], ...voices.map((v) => [v, v.replace(/^Microsoft /, "")])], s.voice, (v) => act("setVoice", v), s.vocals || s.liveVocals),
+      row("FL Studio template", s.flTemplate ? "set: exports include a .flp" : "an FL project with a VibeTunes export's stems in the Playlist",
+        [button("flSet", s.flTemplate ? "Change…" : "Set…", () => act("setFlTemplate")), s.flTemplate ? button("flClear", "Clear", () => act("clearFlTemplate")) : null].filter(Boolean)),
+      row("Your songs", null, [button("gallery", "Song gallery", () => act("openGallery")), button("folder", "Open folder", () => act("openSongs"))])),
+    section("Extras",
+      toggle("coach", "Level suggestions", "harder or softer when you're flying, coasting or frustrated", s.coach, (v) => act("setExtra", "coach", v)),
+      toggle("autoLevel", "Auto-adjust level", "take those suggestions on its own", s.autoLevel, (v) => act("setAutoLevel", v), s.coach),
+      toggle("mascot", "Bop in the widget", "off: the level meter only", s.mascot, (v) => act("setExtra", "mascot", v)),
+      toggle("modelIntensity", "Match the model and effort", "bigger models and higher effort play harder", s.modelIntensity, (v) => act("setExtra", "modelIntensity", v))),
+    section("Hotkeys",
+      toggle("hotkeys", "Hotkeys", "work from any app", s.hotkeys, (v) => act("setHotkeys", v)),
+      s.hotkeyList.map((h) => row(h.label, h.taken ? "taken by another app" : null, el("kbd", { textContent: h.keys }), s.hotkeys))),
+    section("Outputs",
+      choose("midiOut", "MIDI output", "Ch 1 Claude · Ch 2 typing · Ch 3–6 band · Ch 7 melody", [["", "Off"], ...ports.map((p) => [p, o.midiPorts.includes(p) ? p : `${p} (not connected)`])], o.midiOut ?? "", (v) => act("setMidiOut", v || null)),
+      toggle("midiBuiltin", "Play built-in sounds with MIDI", null, o.midiBuiltin, (v) => act("setMidiBuiltin", v), !!o.midiOut),
+      choose("audioOut", "Audio output", null, [["", "System default"], ...devices.map((d) => [d.id, d.name])], o.audioOut ?? "", (v) => act("setAudioOut", v))),
+  );
+}
+
+function show(s) {
+  const key = JSON.stringify(s);
+  if (key === last) return;
+  if (dragging) { pending = s; return; }
+  last = key;
+  const focus = document.activeElement?.id, y = scrollY;
+  render(s);
+  if (focus) $(focus)?.focus({ preventScroll: true });
+  scrollTo(0, y);
+}
+// after the slider's own change event, which comes after pointerup
+addEventListener("pointerup", () => setTimeout(() => { if (dragging) { dragging = false; if (pending) { const p = pending; pending = null; show(p); } } }));
+
+vt.onSettings(show);
+vt.settingsReady();

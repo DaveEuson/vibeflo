@@ -1,0 +1,101 @@
+// Floating widget: shows what's playing, starts/stops the music, and Bop dances to it. All state lives in main.
+const ICONS = {
+  play: '<svg viewBox="0 0 14 14"><path d="M3 1.5v11l9.5-5.5z"/></svg>',
+  stop: '<svg viewBox="0 0 14 14"><rect x="2.5" y="2.5" width="9" height="9" rx="1.5"/></svg>',
+};
+// speaker with 0, 1 or 2 waves (or a cross at zero)
+const speaker = (v) => `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M1.5 4.5h2l3-2.5v8l-3-2.5h-2z" fill="currentColor"/>${v === 0 ? '<path d="M8.5 4.5l2.5 3M11 4.5l-2.5 3"/>'
+  : `<path d="M8.4 4.4a2.2 2.2 0 0 1 0 3.2"/>${v > 0.5 ? '<path d="M9.8 3a4.2 4.2 0 0 1 0 6"/>' : ""}`}</svg>`;
+const $ = (id) => document.getElementById(id);
+let pose = "idle", partyUntil = 0, cycle, mascot = true;
+const CYCLE_MS = 20000;   // Bop and the level meter take turns this often
+
+function show(which) {
+  $("slot").className = `show-${mascot ? which : "meter"}`;   // Bop switched off: the meter only
+  clearInterval(cycle);   // a manual switch restarts the clock, so it doesn't flip straight back
+  if (mascot) cycle = setInterval(() => show($("slot").className === "show-bop" ? "meter" : "bop"), CYCLE_MS);
+}
+
+function setPose() { $("bop").setAttribute("class", Date.now() < partyUntil ? "party" : pose); }
+
+// s: { pack, label, sounding, vibe, energy, duck, bpm }
+vt.onState((s) => {
+  $("play").innerHTML = s.sounding ? ICONS.stop : ICONS.play;
+  $("play").setAttribute("aria-label", s.sounding ? "Stop music" : "Play music");
+  $("packname").textContent = s.pack;
+  if (s.mascot !== undefined && s.mascot !== mascot) { mascot = s.mascot; show(mascot ? "bop" : "meter"); }
+  // level dial
+  $("up").disabled = !s.canUp; $("down").disabled = !s.canDown;
+  const pips = $("pips");
+  pips.replaceChildren();
+  if (s.level !== null && s.level !== undefined) for (let l = s.lo; l <= s.hi; l++) { const i = document.createElement("i"); if (l <= s.level) i.className = "on"; pips.append(i); }
+  pips.title = s.level === null || s.level === undefined ? "" : `level ${s.level > 0 ? "+" : ""}${s.level}`;
+  // chip: a coach suggestion ("Go harder? [▲] [×]") or a notice ("Your session song is ready [▶] [×]")
+  const chip = $("chip"), g = s.chip;
+  chip.classList.toggle("show", !!g);
+  chip.classList.toggle("applied", !!g?.applied);
+  if (g) {
+    $("chipText").textContent = g.text;
+    $("chipYes").textContent = g.icon;
+    $("chipYes").setAttribute("aria-label", g.kind === "notice" ? "Play it" : g.icon === "▲" ? "Yes, push it" : "Yes, bring it down");
+  }
+  $("rec").hidden = !s.recording;
+  $("lyr").setAttribute("aria-pressed", String(!!s.lyrics));
+  $("lyr").title = `Lyrics in session songs: ${s.lyrics ? `on${s.vocals ? ", sung" : ""}` : "off"}`;
+  $("vibe").textContent = s.label;
+  if (typeof s.volume === "number" && !dragging) showVolume(s.volume);
+  // Bop: tempo from the pack, how big the moves are from energy, which dance from the vibe.
+  const slot = $("slot");
+  slot.style.setProperty("--beat", `${60 / (s.bpm || 80)}s`);
+  slot.style.setProperty("--amp", (0.35 + 0.65 * (s.energy ?? 0)).toFixed(2));
+  document.querySelector(".meter").classList.toggle("on", s.sounding && !s.duck);
+  pose = !s.sounding ? "idle" : s.duck ? "duck" : s.vibe;
+  setPose();
+});
+// Tests passed / committed: one celebration, then back to whatever the music is doing.
+vt.onCelebrate(() => {
+  partyUntil = Date.now() + 1500;
+  show("bop");   // celebrations always bring Bop out
+  $("bop").setAttribute("class", "");   // restart the animations even if a party is already running
+  void $("bop").getBoundingClientRect();
+  setPose();
+  setTimeout(setPose, 1550);
+});
+// Volume: the speaker opens the slider (it closes itself 3 s after you stop touching it); scrolling over the
+// speaker or the slider nudges it 5%. Heard while you drag; saved when you let go.
+let volume = 0.8, dragging = false, volTimer;
+function showVolume(v) {
+  volume = v;
+  $("vol").innerHTML = speaker(v);
+  $("volrange").value = Math.round(v * 100);
+  $("volpct").textContent = `${Math.round(v * 100)}%`;
+  $("vol").title = `Volume ${Math.round(v * 100)}% (scroll to change)`;
+}
+function openVolume(open) {
+  $("volbar").classList.toggle("show", open);
+  $("vol").setAttribute("aria-expanded", String(open));
+  clearTimeout(volTimer);
+  if (open) volTimer = setTimeout(() => { if (!dragging && !$("volbar").matches(":hover, :focus-within")) openVolume(false); else openVolume(true); }, 3000);
+}
+const setVol = (v, done) => { showVolume(Math.min(1, Math.max(0, v))); vt.setVolume(volume, done); };
+$("vol").addEventListener("click", () => openVolume(!$("volbar").classList.contains("show")));
+$("volrange").addEventListener("input", (e) => { dragging = true; setVol(e.target.value / 100, false); openVolume(true); });
+$("volrange").addEventListener("change", (e) => { dragging = false; setVol(e.target.value / 100, true); openVolume(true); });
+for (const el of [$("vol"), $("volbar")]) el.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  setVol(Math.round((volume + (e.deltaY < 0 ? 0.05 : -0.05)) * 20) / 20, true);
+  openVolume(true);
+}, { passive: false });
+$("play").addEventListener("click", () => vt.togglePlay());
+$("lyr").addEventListener("click", () => vt.toggleLyrics());
+$("shuf").addEventListener("click", () => vt.shuffleNow());
+$("up").addEventListener("click", () => vt.levelStep(1));
+$("down").addEventListener("click", () => vt.levelStep(-1));
+$("chipYes").addEventListener("click", () => vt.chip("yes"));
+$("chipNo").addEventListener("click", () => vt.chip("no"));
+$("slot").addEventListener("click", () => show($("slot").className === "show-bop" ? "meter" : "bop"));
+show("bop");
+$("hide").addEventListener("click", () => vt.hideWidget());
+$("gear").addEventListener("click", () => vt.openSettings());
+vt.widgetReady();

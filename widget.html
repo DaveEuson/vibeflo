@@ -1,0 +1,222 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+  <title>VibeTunes</title>
+  <style>
+    :root { --bg: rgba(22, 21, 26, 0.88); --fg: #f4f1ea; --dim: #a8a39a; --accent: #f5a623; --ink: #2b2930; }
+    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font: 13px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; user-select: none; }
+    .pill {
+      position: absolute; left: 4px; right: 4px; bottom: 4px; height: 52px; box-sizing: border-box;
+      display: flex; align-items: center; gap: 7px; padding: 0 70px 0 7px;
+      background: var(--bg); color: var(--fg); border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.08);
+      -webkit-app-region: drag;   /* drag the widget anywhere */
+    }
+    button { -webkit-app-region: no-drag; border: 0; cursor: pointer; font: inherit; }
+    #play {
+      width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center;
+      background: var(--accent); color: #1b1a1f;
+    }
+    #play:focus-visible, #hide:focus-visible, #gear:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+    #play svg { width: 14px; height: 14px; fill: currentColor; }
+    .text { flex: 1; min-width: 0; }
+    #pack { font-size: 11px; color: var(--dim); text-transform: lowercase; letter-spacing: 0.04em; white-space: nowrap; }
+    #vibe { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* Settings and Hide: above the pill, clear of the level buttons and the drag area; shown on hover, and kept for
+       half a second after the mouse leaves so they're easy to reach */
+    #hide, #gear {
+      position: absolute; top: -24px; width: 22px; height: 22px; border-radius: 50%; padding: 0; display: grid; place-items: center;
+      background: #3a3840; color: var(--fg); font-size: 13px; opacity: 0; visibility: hidden; transition: opacity 0.15s 0.5s, visibility 0s 0.65s;
+    }
+    #hide { right: 74px; }
+    #gear { right: 100px; }
+    #hide:hover, #gear:hover { background: #4a4852; }
+    #gear svg { width: 13px; height: 13px; }
+    /* hidden means unclickable too: an invisible × used to catch stray clicks and hide the widget */
+    .pill:hover #hide, .pill:focus-within #hide, .pill:hover #gear, .pill:focus-within #gear { opacity: 1; visibility: visible; transition-delay: 0s; }
+
+    /* level dial: harder / softer, and pips showing where you are on it */
+    .lvl { display: flex; flex-direction: column; gap: 2px; flex: none; }
+    .lvl button { width: 20px; height: 17px; padding: 0; border-radius: 5px; background: #34323a; color: var(--fg); display: grid; place-items: center; }
+    .lvl button:hover:not(:disabled) { background: #46434d; }
+    .lvl button:disabled { opacity: 0.3; cursor: default; }
+    .lvl button:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+    .lvl svg { width: 9px; height: 9px; fill: currentColor; }
+    /* lyrics on/off for session songs */
+    #lyr { width: 22px; height: 22px; padding: 0; flex: none; border-radius: 50%; background: #34323a; color: var(--dim); display: grid; place-items: center; }
+    #lyr:hover { background: #46434d; color: var(--fg); }
+    #lyr[aria-pressed="true"] { background: var(--accent); color: #1b1a1f; }
+    #lyr:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+    #lyr svg { width: 11px; height: 11px; }
+    #shuf { width: 22px; height: 22px; padding: 0; flex: none; border-radius: 50%; background: #34323a; color: var(--dim); display: grid; place-items: center; }
+    #shuf:hover { background: #46434d; color: var(--fg); }
+    #shuf:active { background: var(--accent); color: #1b1a1f; }
+    #shuf:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+    #shuf svg { width: 11px; height: 11px; }
+    /* volume: the speaker opens a slider above the pill; scroll over either to nudge it */
+    #vol { width: 22px; height: 22px; padding: 0; flex: none; border-radius: 50%; background: #34323a; color: var(--dim); display: grid; place-items: center; }
+    #vol:hover, #vol[aria-expanded="true"] { background: #46434d; color: var(--fg); }
+    #vol:focus-visible { outline: 2px solid var(--fg); outline-offset: 1px; }
+    #vol svg { width: 12px; height: 12px; }
+    #volbar { position: absolute; right: 62px; top: 1px; height: 21px; box-sizing: border-box; display: none; align-items: center; gap: 6px; padding: 0 9px;
+              background: #3a3840; color: var(--fg); border-radius: 999px; font-size: 11px; border: 1px solid rgba(255, 255, 255, 0.1); -webkit-app-region: no-drag; z-index: 2; }
+    #volbar.show { display: flex; }
+    #volbar input { width: 110px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+    #volpct { min-width: 30px; text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+    .pips { display: inline-flex; gap: 2px; margin-left: 5px; vertical-align: 1px; }
+    .pips i { width: 4px; height: 4px; border-radius: 50%; background: #4a4752; }
+    .pips i.on { background: var(--accent); }
+    .rec { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ff4d4d; margin-right: 5px; vertical-align: 0; animation: recblink 1.6s ease-in-out infinite; }
+    .rec[hidden] { display: none; }
+    @keyframes recblink { 50% { opacity: 0.35; } }
+
+    /* coach suggestion chip, above the pill */
+    #chip { position: absolute; left: 14px; top: 1px; height: 21px; max-width: 188px; box-sizing: border-box; display: none; align-items: center; gap: 2px;
+            padding: 0 3px 0 10px; background: #3a3840; color: var(--fg); border-radius: 999px; font-size: 11.5px; border: 1px solid rgba(255, 255, 255, 0.1); }
+    #chip.show { display: flex; animation: chipin 0.25s ease-out; }
+    #chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 4px; }
+    #chip button { height: 17px; min-width: 19px; padding: 0 4px; border-radius: 999px; background: transparent; color: var(--dim); font-size: 11px; }
+    #chip #chipYes { background: var(--accent); color: #1b1a1f; font-weight: 700; }
+    #chip button:hover { filter: brightness(1.15); color: var(--fg); }
+    #chip #chipYes:hover { color: #1b1a1f; }
+    #chip.applied button { display: none; }
+    @keyframes chipin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+    /* ---- Bop, the mascot. Stands on the right end of the pill, head poking over the top. ---- */
+    /* The right end of the pill shows Bop or the level meter; they take turns (click to switch). */
+    #slot { position: absolute; right: 12px; bottom: 7px; width: 52px; height: 64px; padding: 0; background: none;
+            -webkit-app-region: no-drag; cursor: pointer; --beat: 0.75s; --amp: 0.5; }
+    #slot:focus-visible { outline: 2px solid var(--fg); outline-offset: -2px; border-radius: 12px; }
+    #bop, .meter { position: absolute; inset: 0; transition: opacity 0.6s ease, transform 0.6s ease; }
+    #slot.show-meter #bop, #slot.show-bop .meter { opacity: 0; transform: scale(0.85); }
+    .meter { display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 26px; top: auto; bottom: 10px; }
+    .meter i { width: 4px; height: 3px; background: var(--accent); border-radius: 1.5px; }
+    .meter.on i { animation: level var(--beat) ease-in-out infinite alternate; }
+    .meter.on i:nth-child(2) { animation-delay: calc(var(--beat) * -0.5); animation-duration: calc(var(--beat) / 2); }
+    .meter.on i:nth-child(3) { animation-delay: calc(var(--beat) * -0.25); }
+    .meter.on i:nth-child(4) { animation-delay: calc(var(--beat) * -0.75); animation-duration: calc(var(--beat) / 2); }
+    .meter.on i:nth-child(5) { animation-delay: calc(var(--beat) * -0.6); }
+    @keyframes level { from { height: 3px; } to { height: calc(8px + 18px * var(--amp)); } }
+    #bop { overflow: visible; pointer-events: none; }
+    #bop .sway, #bop .bounce, #bop .arm { transform-box: view-box; }
+    #bop .sway { transform-origin: 26px 58px; }
+    #bop .bounce { transform-origin: 26px 58px; }
+    #bop .armL { transform-origin: 12px 43px; }
+    #bop .armR { transform-origin: 40px 43px; }
+    #bop .eyes-happy, #bop .eyes-sleep, #bop .mouth-open, #bop .zzz, #bop .sparkles { display: none; }
+
+    /* asleep: music stopped or waiting for Claude */
+    #bop.idle .eyes-open { display: none; } #bop.idle .eyes-sleep, #bop.idle .zzz { display: inline; }
+    #bop.idle .bounce { animation: breathe 4s ease-in-out infinite; }
+    #bop.idle .zzz { animation: zfloat 3s ease-in infinite; }
+    /* exploring: head-nod on the beat, side to side */
+    #bop.explore .sway { animation: nod calc(var(--beat) * 2) ease-in-out infinite; }
+    #bop.explore .bounce { animation: dip var(--beat) ease-in-out infinite; }
+    /* building: full dance. Bounce every beat, sway every two, arms pumping */
+    #bop.build .sway { animation: sway calc(var(--beat) * 2) ease-in-out infinite; }
+    #bop.build .bounce { animation: hop var(--beat) cubic-bezier(.3, 0, .4, 1) infinite; }
+    #bop.build .armL { animation: pumpL calc(var(--beat) * 2) ease-in-out infinite; }
+    #bop.build .armR { animation: pumpR calc(var(--beat) * 2) ease-in-out infinite; }
+    /* resolving: slow, content sway with eyes closed */
+    #bop.resolve .eyes-open { display: none; } #bop.resolve .eyes-happy { display: inline; }
+    #bop.resolve .sway { animation: sway calc(var(--beat) * 4) ease-in-out infinite; --amp: 0.4; }
+    /* permission prompt: freezes, hands over the headphones, waiting on you */
+    #bop.duck .armL { transform: rotate(135deg); } #bop.duck .armR { transform: rotate(-135deg); }   /* hands on the headphones */
+    #bop.duck .pupils { transform: translateY(-1.2px); }
+    /* tests passed / committed: jump, spin, sparkles */
+    #bop.party .eyes-open, #bop.party .mouth { display: none; }
+    #bop.party .eyes-happy, #bop.party .mouth-open, #bop.party .sparkles { display: inline; }
+    #bop.party .sway { animation: spin 0.9s cubic-bezier(.45, 0, .2, 1) 1; transform-origin: 26px 38px; }   /* spin on the spot */
+    #bop.party .bounce { animation: jump 0.9s ease-out 1; }
+    #bop.party .armL { transform: rotate(80deg); } #bop.party .armR { transform: rotate(-80deg); }   /* arms out wide */
+    #bop.party .sparkles { animation: sparkle 1.4s ease-out 1 forwards; transform-origin: 26px 30px; transform-box: view-box; }
+
+    /* the deck spins once a bar while music plays; stops when Bop sleeps or waits on you */
+    #bop .platter { transform-box: view-box; transform-origin: 0 0; animation: spin calc(var(--beat) * 4) linear infinite; }
+    #bop.idle .platter, #bop.duck .platter { animation-play-state: paused; }
+    @keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.02, 1.035); } }
+    @keyframes zfloat { 0% { opacity: 0; transform: translate(0, 4px); } 30% { opacity: .9; } 100% { opacity: 0; transform: translate(5px, -8px); } }
+    @keyframes nod { 0%, 100% { transform: rotate(calc(var(--amp) * -5deg)); } 50% { transform: rotate(calc(var(--amp) * 5deg)); } }
+    @keyframes dip { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(calc(var(--amp) * 2px)); } }
+    @keyframes sway { 0%, 100% { transform: rotate(calc(var(--amp) * -9deg)); } 50% { transform: rotate(calc(var(--amp) * 9deg)); } }
+    @keyframes hop {
+      0%, 100% { transform: translateY(0) scale(1.06, .94); }
+      45% { transform: translateY(calc(var(--amp) * -7px)) scale(.97, 1.04); }
+    }
+    @keyframes pumpL { 0%, 100% { transform: rotate(calc(var(--amp) * 15deg)); } 50% { transform: rotate(calc(var(--amp) * 85deg)); } }
+    @keyframes pumpR { 0%, 100% { transform: rotate(calc(var(--amp) * -85deg)); } 50% { transform: rotate(calc(var(--amp) * -15deg)); } }
+    @keyframes spin { 0% { transform: rotate(0); } 100% { transform: rotate(360deg); } }
+    @keyframes jump { 0% { transform: translateY(0) scale(1.1, .9); } 35% { transform: translateY(-9px) scale(.95, 1.06); } 70% { transform: translateY(-6px); } 100% { transform: translateY(0); } }
+    @keyframes sparkle { 0% { opacity: 0; transform: scale(.4); } 25% { opacity: 1; } 100% { opacity: 0; transform: scale(1.25); } }
+    @media (prefers-reduced-motion: reduce) { #bop *, .meter i { animation: none !important; } .meter.on i { height: 12px; } }
+  </style>
+</head>
+<body>
+  <div class="pill" id="pill">
+    <button id="play" aria-label="Play music"></button>
+    <div class="text"><div id="pack"><span id="rec" class="rec" title="Recording" hidden></span><span id="packname">vibetunes</span><span class="pips" id="pips" aria-hidden="true"></span></div><div id="vibe">…</div></div>
+    <button id="lyr" aria-pressed="false" aria-label="Lyrics in session songs" title="Lyrics in session songs: off"><svg viewBox="0 0 10 10" fill="currentColor"><rect x="3.5" y="0.6" width="3" height="5.6" rx="1.5"/><path d="M2 4.6a3 3 0 0 0 6 0M5 7.6v1.8M3.4 9.4h3.2" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></svg></button>
+    <button id="shuf" aria-label="Shuffle: a new part and melody from the next bar" title="Shuffle: a new part and melody now"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M1 3h2c2.2 0 2.8 4 5 4h1M7.6 5.6 9 7 7.6 8.4M1 7h2c.8 0 1.4-.5 1.9-1.2M6.1 4.2C6.6 3.5 7.2 3 8 3h1M7.6 1.6 9 3 7.6 4.4"/></svg></button>
+    <button id="vol" aria-label="Volume" aria-expanded="false" aria-controls="volbar" title="Volume (scroll to change)"></button>
+    <div class="lvl">
+      <button id="up" aria-label="Push it: harder, faster" title="Push it"><svg viewBox="0 0 10 10"><path d="M5 1.5 9 8H1z"/></svg></button>
+      <button id="down" aria-label="Bring it down: softer, slower" title="Bring it down"><svg viewBox="0 0 10 10"><path d="M5 8.5 1 2h8z"/></svg></button>
+    </div>
+    <button id="gear" aria-label="Settings" title="Settings"><svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"><circle cx="5" cy="5" r="1.6"/><path d="M5 .8v1.3M5 7.9v1.3M.8 5h1.3M7.9 5h1.3M2 2l.9.9M7.1 7.1l.9.9M2 8l.9-.9M7.1 2.9 8 2"/></svg></button>
+    <button id="hide" aria-label="Hide widget" title="Hide (bring it back in Settings… → Floating widget, from the tray)">×</button>
+  </div>
+  <div id="volbar"><input id="volrange" type="range" min="0" max="100" step="1" aria-label="Volume"><span id="volpct"></span></div>
+  <div id="chip" role="status"><span id="chipText"></span><button id="chipYes"></button><button id="chipNo" aria-label="No thanks">×</button></div>
+  <button id="slot" class="show-bop" aria-label="Switch between Bop and the level meter" title="Click to switch between Bop and the meter">
+  <div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+  <svg id="bop" class="idle" viewBox="0 0 52 64" role="img" aria-label="Bop, the VibeTunes mascot">
+    <ellipse cx="26" cy="60.5" rx="13" ry="2.5" fill="#000" opacity=".3"/>
+    <g class="sway"><g class="bounce">
+      <ellipse cx="19" cy="57" rx="5.5" ry="3" fill="var(--ink)"/>
+      <ellipse cx="33" cy="57" rx="5.5" ry="3" fill="var(--ink)"/>
+      <ellipse cx="26" cy="38" rx="17" ry="18" fill="var(--accent)"/>
+      <ellipse cx="26" cy="45" rx="10" ry="7.5" fill="#ffc768" opacity=".55"/>
+      <circle cx="15.5" cy="41" r="2.2" fill="#ff7a59" opacity=".45"/>
+      <circle cx="36.5" cy="41" r="2.2" fill="#ff7a59" opacity=".45"/>
+      <g class="eyes-open"><g class="pupils">
+        <ellipse cx="20.5" cy="35" rx="2.3" ry="2.9" fill="var(--ink)"/><ellipse cx="31.5" cy="35" rx="2.3" ry="2.9" fill="var(--ink)"/>
+        <circle cx="21.3" cy="34" r=".8" fill="#fff"/><circle cx="32.3" cy="34" r=".8" fill="#fff"/>
+      </g></g>
+      <g class="eyes-happy" stroke="var(--ink)" stroke-width="1.8" stroke-linecap="round" fill="none">
+        <path d="M18 36 Q20.5 32.5 23 36"/><path d="M29 36 Q31.5 32.5 34 36"/>
+      </g>
+      <g class="eyes-sleep" stroke="var(--ink)" stroke-width="1.8" stroke-linecap="round" fill="none">
+        <path d="M18 35.5 Q20.5 37.2 23 35.5"/><path d="M29 35.5 Q31.5 37.2 34 35.5"/>
+      </g>
+      <path class="mouth" d="M23 41 Q26 43.8 29 41" stroke="var(--ink)" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+      <ellipse class="mouth-open" cx="26" cy="42" rx="2.8" ry="2.4" fill="var(--ink)"/>
+      <!-- headphones -->
+      <path d="M8.5 35 C8.5 13 43.5 13 43.5 35" stroke="var(--ink)" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+      <rect x="4.5" y="29" width="8" height="13" rx="3.5" fill="#3a3840"/>
+      <rect x="39.5" y="29" width="8" height="13" rx="3.5" fill="#3a3840"/>
+      <rect x="6.5" y="33" width="2" height="5" rx="1" fill="var(--accent)"/>
+      <rect x="43.5" y="33" width="2" height="5" rx="1" fill="var(--accent)"/>
+      <g class="arm armL"><path d="M12 43 Q6 46 4.5 52" stroke="#c9780a" stroke-width="4" stroke-linecap="round" fill="none"/><circle cx="4.5" cy="52" r="2.7" fill="#c9780a"/></g>
+      <g class="arm armR"><path d="M40 43 Q46 46 47.5 52" stroke="#c9780a" stroke-width="4" stroke-linecap="round" fill="none"/><circle cx="47.5" cy="52" r="2.7" fill="#c9780a"/></g>
+    </g></g>
+    <!-- the decks: Bop DJs from behind a turntable that spins once a bar -->
+    <rect x="5" y="52" width="42" height="10" rx="2.5" fill="#2b2930" stroke="#46434d" stroke-width=".8"/>
+    <g transform="translate(20 56) scale(1 .3)"><g class="platter">
+      <circle r="11" fill="#141318"/><circle r="7.5" fill="none" stroke="#2f2d35" stroke-width=".8"/><circle r="3.2" fill="var(--accent)"/>
+      <rect x="-.7" y="-11" width="1.4" height="6" fill="#f4f1ea" opacity=".7"/>
+    </g></g>
+    <circle cx="38" cy="55" r="1.3" fill="#46434d"/><circle cx="42" cy="55" r="1.3" fill="#46434d"/>
+    <rect x="36" y="58" width="8" height="1.6" rx=".8" fill="#46434d"/><rect class="fader" x="39" y="57.4" width="2.2" height="2.8" rx=".6" fill="var(--accent)"/>
+    <text class="zzz" x="42" y="14" font-size="9" font-weight="700" fill="var(--dim)">z</text>
+    <g class="sparkles" fill="#ffe08a">
+      <path d="M5 12 l1.2 3 3 1.2 -3 1.2 -1.2 3 -1.2 -3 -3 -1.2 3 -1.2z"/>
+      <path d="M46 8 l1 2.4 2.4 1 -2.4 1 -1 2.4 -1 -2.4 -2.4 -1 2.4 -1z"/>
+      <path d="M44 26 l.8 2 2 .8 -2 .8 -.8 2 -.8 -2 -2 -.8 2 -.8z"/>
+      <path d="M9 2 l.8 2 2 .8 -2 .8 -.8 2 -.8 -2 -2 -.8 2 -.8z"/>
+    </g>
+  </svg>
+  </button>
+  <script src="widget.js"></script>
+</body>
+</html>
