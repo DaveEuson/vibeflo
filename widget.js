@@ -24,6 +24,7 @@ vt.onState((s) => {
   $("play").innerHTML = s.sounding ? ICONS.stop : ICONS.play;
   $("play").setAttribute("aria-label", s.sounding ? "Stop music" : "Play music");
   $("packname").textContent = s.pack;
+  setPacks(s.packs, s.pack);
   if (s.mascot !== undefined && s.mascot !== mascot) { mascot = s.mascot; show(mascot ? "bop" : "meter"); }
   // level dial
   $("up").disabled = !s.canUp; $("down").disabled = !s.canDown;
@@ -89,6 +90,41 @@ for (const el of [$("vol"), $("volbar")]) el.addEventListener("wheel", (e) => {
   setVol(Math.round((volume + (e.deltaY < 0 ? 0.05 : -0.05)) * 20) / 20, true);
   openVolume(true);
 }, { passive: false });
+// Genre menu: the pack name opens a list above the pill; main grows the window to fit (vt.packMenu).
+let packs = [], current = "", menuOpen = false, menuTimer;
+function setPacks(list, cur) {
+  const key = JSON.stringify([list, cur]);
+  if (key === JSON.stringify([packs, current])) return;
+  packs = list ?? []; current = cur;
+  $("packmenu").replaceChildren(...packs.map((p) => {
+    const b = document.createElement("button");
+    b.className = "pm"; b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(p.name === current));
+    b.append(p.name);
+    if (p.level !== null) { const l = document.createElement("small"); l.textContent = p.level > 0 ? `+${p.level}` : String(p.level); b.append(l); }
+    b.addEventListener("click", () => { if (p.name !== current) vt.pickPack(p.name); openMenu(false); });
+    return b;
+  }));
+}
+async function openMenu(open) {
+  if (open === menuOpen) return;
+  menuOpen = open; clearTimeout(menuTimer);
+  $("packname").setAttribute("aria-expanded", String(open));
+  const m = $("packmenu");
+  if (!open) { m.classList.remove("show"); vt.packMenu(0); return; }
+  const room = await vt.packMenu(Math.min(packs.length * 27 + 16, 300));
+  if (!menuOpen) return;
+  if (room < 60) { menuOpen = false; $("packname").setAttribute("aria-expanded", "false"); vt.packMenu(0); return; }   // no room above the pill
+  m.style.maxHeight = `${room}px`; m.classList.add("show");
+  m.querySelector("[aria-checked=true]")?.scrollIntoView({ block: "nearest" });
+}
+const menuIdle = () => { clearTimeout(menuTimer); menuTimer = setTimeout(() => openMenu(false), 1500); };   // the mouse left: close
+$("packname").addEventListener("click", () => openMenu(!menuOpen));
+$("packmenu").addEventListener("pointerenter", () => clearTimeout(menuTimer));
+$("packmenu").addEventListener("pointerleave", menuIdle);
+$("packname").addEventListener("pointerleave", () => { if (menuOpen) menuIdle(); });
+$("packname").addEventListener("pointerenter", () => clearTimeout(menuTimer));
+addEventListener("keydown", (e) => { if (e.key === "Escape" && menuOpen) { openMenu(false); $("packname").focus(); } });
+addEventListener("blur", () => openMenu(false));
 $("play").addEventListener("click", () => vt.togglePlay());
 $("lyr").addEventListener("click", () => vt.toggleLyrics());
 $("shuf").addEventListener("click", () => vt.shuffleNow());

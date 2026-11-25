@@ -297,7 +297,7 @@ function refreshTray() {   // tray + widget views
   settingsWin?.webContents.send("settings:state", view);
   const [lo, hi] = levelRange();
   widget?.webContents.send("state", {
-    pack: settings.pack, label, sounding: m.active && !settings.muted, vibe: m.vibe, energy: m.energy, duck: m.duck, bpm: packBpm,
+    pack: settings.pack, packs: packs().map(({ name, level }) => ({ name, level })), label, sounding: m.active && !settings.muted, vibe: m.vibe, energy: m.energy, duck: m.duck, bpm: packBpm,
     level: levelOf(settings.pack), lo, hi, canUp: !!packStep(1), canDown: !!packStep(-1), chip: chipNow(), recording: !!recStream, mascot: settings.mascot, lyrics: settings.lyrics, vocals: settings.vocals,
     volume: settings.volume,
   });
@@ -360,10 +360,22 @@ function chipNow() {
   return null;
 }
 
+// The genre menu opens above the pill: the window grows upward by px (the bottom stays put) and shrinks back at 0.
+// Returns the height it could give, less if the pill is near the top of the screen.
+let menuExtra = 0;
+function widgetMenu(px) {
+  if (!widget) return 0;
+  const b = widget.getBounds(), base = b.height - menuExtra, bottom = b.y + b.height, top = screen.getDisplayMatching(b).workArea.y;
+  const extra = Math.max(0, Math.min(Math.round(px), 400, bottom - top - base));
+  widget.setBounds({ x: b.x, y: bottom - base - extra, width: b.width, height: base + extra });
+  menuExtra = extra;
+  return extra;
+}
+
 function showWidget(on) {
   if (!on) { widget?.destroy(); return; }
   if (widget) return;
-  const { workArea } = screen.getPrimaryDisplay(), W = 320, H = 80;   // extra height: Bop's head pokes above the pill
+  const { workArea } = screen.getPrimaryDisplay(), W = 380, H = 80;   // extra height: Bop's head pokes above the pill
   let pos = settings.widgetPos;
   // still on its screen if it grew (a wider widget near the right edge): slide it back in rather than reset it
   const home = pos && screen.getAllDisplays().find(({ workArea: a }) => pos.x >= a.x && pos.x < a.x + a.width && pos.y >= a.y && pos.y < a.y + a.height)?.workArea;
@@ -380,8 +392,8 @@ function showWidget(on) {
   widget.setVisibleOnAllWorkspaces(true);
   widget.loadFile("widget.html");
   widget.once("ready-to-show", () => widget.showInactive());   // don't steal focus from your editor
-  widget.on("moved", () => { const [x, y] = widget.getPosition(); settings.widgetPos = { x, y }; saveSettings(); });
-  widget.on("closed", () => { widget = null; });
+  widget.on("moved", () => { const [x, y] = widget.getPosition(); settings.widgetPos = { x, y: y + menuExtra }; saveSettings(); });   // menu open: y is shifted up by the menu
+  widget.on("closed", () => { widget = null; menuExtra = 0; });
 }
 
 function logLead() {
@@ -860,6 +872,8 @@ ipcMain.on("sound:now", (e, picks) => { if (fromEngine(e)) { soundNow = picks &&
 ipcMain.on("widget:lyrics", (e) => { if (fromWidget(e)) actions.setExtra("lyrics", !settings.lyrics); });
 ipcMain.on("widget:hide", () => actions.setWidget(false));
 ipcMain.on("widget:settings", (e) => { if (fromWidget(e)) openSettings(); });
+ipcMain.handle("widget:menu", (e, px) => (fromWidget(e) ? widgetMenu(Number(px) || 0) : 0));
+ipcMain.on("widget:pack", (e, name) => { if (fromWidget(e) && typeof name === "string") actions.setPack(name); });
 ipcMain.on("widget:record", (e) => { if (fromWidget(e)) actions.setRecording(!recStream); });
 ipcMain.on("widget:ready", () => refreshTray());
 

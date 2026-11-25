@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld("vt", {
   chip: (answer) => ipcRenderer.send("chip", answer),
   hideWidget: () => ipcRenderer.send("widget:hide"),
   openSettings: () => ipcRenderer.send("widget:settings"),
+  packMenu: (px) => ipcRenderer.invoke("widget:menu", px),
+  pickPack: (name) => ipcRenderer.send("widget:pack", name),
   toggleRecord: () => ipcRenderer.send("widget:record"),
   widgetReady: () => ipcRenderer.send("widget:ready"),
   // song gallery: ids index the list main sent; never paths

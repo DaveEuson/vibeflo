@@ -104,6 +104,8 @@ Change level with ▲ (Push it) / ▼ (Bring it down) on the widget, or from the
 
 **Hotkeys** (Settings… → Hotkeys, on), from any app: **Ctrl+Alt+↑ / ↓** level harder / softer, **Ctrl+Alt+S** shuffle now, **Ctrl+Alt+M** mute (**Ctrl+Alt+0** if another app has M), **Ctrl+Alt+→ / ←** volume up / down 10% (Cmd instead of Ctrl on a Mac). That section shows the keys in use; one with no free combination is marked taken.
 
+**Genre menu:** click the pack name on the widget (dnb, lofi, …) for a list of every pack with its level; pick one to switch.
+
 **Widget shortcuts:** hover the widget for two small buttons at its top right: ⚙ opens Settings…, × hides the widget (bring it back with Settings… → Floating widget).
 
 **Volume:** the widget's speaker button opens a slider above it (it closes by itself a few seconds after you stop). Scroll over the speaker or the slider to nudge it 5% at a time. The tray's **Volume** menu has presets and shows the current level.
