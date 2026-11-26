@@ -135,9 +135,8 @@ async function openMenu(open) {
   $("packname").setAttribute("aria-expanded", String(open));
   const m = $("packmenu");
   if (!open) { m.classList.remove("show"); vt.packMenu(0); return; }
-  try { extras = await vt.packCatalog(); } catch { extras = []; }   // [] when it's off, offline or not hosted
-  if (!menuOpen) return;
   renderMenu();
+  vt.packCatalog().then((list) => { extras = list ?? []; renderMenu(); if (menuOpen) vt.packMenu(Math.min(menuItems().length * 27 + 16, 300)).then((r) => { if (menuOpen && r >= 60) m.style.maxHeight = `${r}px`; }); }, () => {});   // [] when it's off, offline or not hosted
   const room = await vt.packMenu(Math.min(menuItems().length * 27 + 16, 300));
   if (!menuOpen) return;
   if (room < 60) { menuOpen = false; $("packname").setAttribute("aria-expanded", "false"); vt.packMenu(0); return; }   // no room above the pill

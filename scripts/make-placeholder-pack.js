@@ -118,7 +118,7 @@ function kickK(vel, { ratio = 1, dur = 0.3, real = 1, syn = null } = {}) {
 // VSCO-2 strings, the Virtuosity kit (two mic sounds, "lofi" and "mid") and Swirly Drums brushes. Velocity picks the
 // take recorded nearest that strength. ----
 const layerOf = (vel, n) => Math.max(1, Math.min(n, Math.round(1 + vel * (n - 1))));
-const rhodes = (m, dur, vel = 1) => S.note("rhodes", m + TR, dur, vel, 0.25, new RegExp(`_v${layerOf(vel, 5)}\\.`));
+const rhodes = (m, dur, vel = 1) => S.note("rhodes", m + TR, dur, vel, 0.25, new RegExp(`_v${[2, 4, 5][layerOf(vel, 3) - 1]}\\.`));   // v1 and v3 skip notes: only the full layers
 const grand = (m, dur, vel = 1) => S.note("grand", m + TR, dur, vel, 0.3);
 const dbass = (m, dur, vel = 1) => S.note("upright", m + TR, dur, vel, 0.06);
 const ebass = (m, dur, vel = 1) => S.note("ebass", m + TR, dur, vel, 0.05);

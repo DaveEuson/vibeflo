@@ -83,14 +83,18 @@ const packDir = (name) => {
 };
 // Packs come shipped with the app (PACKS) or downloaded from the genre menu (userData/packs-dl).
 const dlDir = () => path.join(app.getPath("userData"), "packs-dl");
+const PACK_NAME = /^(?=.{1,40}$)[a-z0-9]+(?:[ -][a-z0-9]+)*$/;   // a pack folder's name: lower-case words, single spaces or hyphens
 const shipDir = (name) => (fs.existsSync(path.join(PACKS, name, "manifest.json")) ? path.join(PACKS, name) : path.join(dlDir(), name));
-const listPacks = () => [...new Set([PACKS, dlDir()].flatMap((d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((n) => fs.existsSync(path.join(d, n, "manifest.json"))) : [])))];
+const listPacks = () => [...new Set([PACKS, dlDir()].flatMap((d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((n) => PACK_NAME.test(n) && fs.existsSync(path.join(d, n, "manifest.json"))) : [])))];
 // Throws with a readable reason when a manifest can't drive the engine (bad JSON, no sections, no files...).
+// a file a manifest names: a plain file in the pack's own folder (no folders, no "..", no dot files)
+const plainFile = (f) => typeof f === "string" && /^[\w][\w .-]*\.(ogg|wav|mp3|flac)$/.test(f) && !f.includes("..");
 function readManifest(name, dir = packDir(name)) {
   const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
   const bad = !(m.bpm > 0) ? "bpm" : !(m.bars > 0) ? "bars" : !m.layers || typeof m.layers !== "object" ? "layers"
     : !Array.isArray(m.sections) || !m.sections.length ? "sections"
-    : m.sections.some((s) => !s?.files || !Object.keys(s.files).length || Object.keys(s.files).some((l) => !m.layers[l])) ? "section files" : null;
+    : m.sections.some((s) => !s?.files || !Object.keys(s.files).length || Object.entries(s.files).some(([l, f]) => !m.layers[l] || !plainFile(f))) ? "section files"
+    : m.fills !== undefined && (!Array.isArray(m.fills) || !m.fills.every(plainFile)) ? "fills" : null;
   if (bad) throw new Error(`manifest has no valid "${bad}"`);
   return m;
 }
@@ -183,8 +187,8 @@ ipcMain.handle("gallery:delete", async (e, id) => {
 // playing pack, which crossfades in at the next section. Meanwhile the music plays on as before.
 let mixJob = null;   // { child, done, total } while rendering
 function renderMix(seed = Math.floor(Math.random() * 2 ** 31)) {
-  if (mixJob) return;
-  const tmp = ownDir() + ".new";
+  if (mixJob || !listPacks().length) return;
+  const tmp = ownDir() + ".new", stamp = genStamp();   // the generator as it is now: a change mid-render renders again next time
   fs.rmSync(tmp, { recursive: true, force: true });
   const child = fork(GEN, [...listPacks(), "--seed", String(seed), "--out", tmp], { stdio: ["ignore", "pipe", "pipe", "ipc"] });   // only the packs you have
   try { os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW); } catch {}
@@ -197,7 +201,7 @@ function renderMix(seed = Math.floor(Math.random() * 2 ** 31)) {
     if (code !== 0) { console.warn(`own mix: render stopped (exit ${code}); the music stays as it was`); fs.rmSync(tmp, { recursive: true, force: true }); refreshTray(); return; }
     fs.rmSync(ownDir(), { recursive: true, force: true });
     fs.renameSync(tmp, ownDir());
-    settings.ownSeed = seed; settings.ownStamp = genStamp(); saveSettings();
+    settings.ownSeed = seed; settings.ownStamp = stamp; saveSettings();
     console.log("own mix: ready");
     if (settings.ownMix) engine?.webContents.send("pack", settings.pack);
     refreshTray();
@@ -209,28 +213,38 @@ function renderMix(seed = Math.floor(Math.random() * 2 ** 31)) {
 // points it elsewhere (a file: URL for testing; anything else must be https). Nothing is fetched while
 // settings.packCatalog is off, and a pack downloads only when you press its button.
 const CATALOG = process.env.VIBETUNES_CATALOG ?? "";
-const PACK_NAME = /^[a-z0-9][a-z0-9 -]{0,39}$/, PACK_FILE = /^[\w-]+\.vtpack$/, MAX_PACK = 200 * 1024 * 1024;
-let catalog = null, catalogAt = 0, downloading = null;   // downloading: { name, got, size }
+const PACK_FILE = /^[\w-]+\.vtpack$/, MAX_PACK = 200 * 1024 * 1024;
+let catalog = null, catalogAt = 0, catalogFailedAt = 0, downloading = null;   // downloading: { name, got, size }
 // bytes from an https (or, for tests, file) URL, at most max; onProgress(bytesSoFar) while it arrives
-async function getBytes(url, max, onProgress) {
+// stall: give up when nothing arrives for this long (not a limit on the whole transfer, so slow connections still finish)
+async function getBytes(url, max, onProgress, stall = 30000) {
   const u = new URL(url);
   if (u.protocol === "file:" && CATALOG.startsWith("file:")) { const b = fs.readFileSync(fileURLToPath(u)); if (b.length > max) throw new Error("too big"); return b; }
   if (u.protocol !== "https:") throw new Error(`${u.protocol} not allowed`);
-  const r = await fetch(u, { signal: AbortSignal.timeout(120000) });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const chunks = [], reader = r.body.getReader(); let got = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    got += value.length; if (got > max) { reader.cancel(); throw new Error("too big"); }
-    chunks.push(value); onProgress?.(got);
-  }
-  return Buffer.concat(chunks);
+  const ctl = new AbortController(); let timer;
+  const wake = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), stall); };
+  wake();
+  try {
+    const r = await fetch(u, { signal: ctl.signal });
+    if (new URL(r.url).protocol !== "https:") throw new Error("redirected off https");
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const chunks = [], reader = r.body.getReader(); let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      wake();
+      got += value.length; if (got > max) { reader.cancel(); throw new Error("too big"); }
+      chunks.push(value); onProgress?.(got);
+    }
+    return Buffer.concat(chunks);
+  } finally { clearTimeout(timer); }
 }
 async function loadCatalog() {
   if (!CATALOG || !settings.packCatalog) return [];
   if (catalog && Date.now() - catalogAt < 3600 * 1000) return catalog;
-  const list = JSON.parse(String(await getBytes(CATALOG, 1024 * 1024)));
+  if (Date.now() - catalogFailedAt < 5 * 60 * 1000) return catalog ?? [];   // offline a moment ago: don't hold the menu up again
+  let list;
+  try { list = JSON.parse(String(await getBytes(CATALOG, 1024 * 1024, null, 5000))); } catch (e) { catalogFailedAt = Date.now(); throw e; }
   catalog = (Array.isArray(list) ? list : []).filter((p) => p && PACK_NAME.test(p.name) && PACK_FILE.test(p.file) && /^[a-f0-9]{64}$/.test(p.sha256)
     && Number.isInteger(p.size) && p.size > 0 && p.size <= MAX_PACK).map(({ name, level, bpm, size, sha256, file }) => ({ name, level: Number.isInteger(level) ? level : null, bpm: Number(bpm) || 0, size, sha256, file }));
   catalogAt = Date.now();
@@ -251,24 +265,32 @@ function unbundle(b) {
 }
 async function downloadPack(name) {
   if (downloading || listPacks().includes(name)) return;
-  const entry = (await loadCatalog()).find((p) => p.name === name);
-  if (!entry) return;
-  downloading = { name, got: 0, size: entry.size }; refreshTray();
+  const job = downloading = { name, got: 0, size: 1 };   // claimed now, so a second press can't start another
   const dest = path.join(dlDir(), name), tmp = path.join(dlDir(), `.${name}.part`);
   let shown = 0;
   try {
-    const bytes = await getBytes(new URL(entry.file, CATALOG).href, entry.size, (got) => { downloading.got = got; if (Date.now() - shown > 250) { shown = Date.now(); refreshTray(); } });
+    const entry = (await loadCatalog()).find((p) => p.name === name);
+    if (!entry) throw new Error("not in the catalog");
+    job.size = entry.size; refreshTray();
+    const bytes = await getBytes(new URL(entry.file, CATALOG).href, entry.size, (got) => { job.got = got; if (Date.now() - shown > 250) { shown = Date.now(); refreshTray(); } });
     if (bytes.length !== entry.size || crypto.createHash("sha256").update(bytes).digest("hex") !== entry.sha256) throw new Error("checksum doesn't match the catalog");
     const files = unbundle(bytes);
     fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
     for (const [f, data] of files) fs.writeFileSync(path.join(tmp, f), data);
-    if (readManifest(name, tmp).name !== name) throw new Error("the pack inside has another name");   // readManifest throws on an unusable pack
-    fs.rmSync(dest, { recursive: true, force: true }); fs.renameSync(tmp, dest);
+    const m = readManifest(name, tmp);   // throws on an unusable pack (bad fields, files outside its folder)
+    if (m.name !== name) throw new Error("the pack inside has another name");
+    const have = new Set(files.map(([f]) => f)), named = [...m.sections.flatMap((s) => Object.values(s.files)), ...(m.fills ?? [])];
+    if (!named.every((f) => have.has(f))) throw new Error("the pack is missing files its manifest names");
+    fs.rmSync(dest, { recursive: true, force: true });
+    for (let k = 0; ; k++) {   // antivirus often holds new files for a moment on Windows
+      try { fs.renameSync(tmp, dest); break; } catch (err) { if (k >= 4 || err.code !== "EPERM") throw err; await new Promise((r) => setTimeout(r, 500)); }
+    }
     packCache = null;
     console.log(`pack download: ${name} ready (${(entry.size / 1e6).toFixed(1)} MB)`);
   } catch (e) {
     console.warn(`pack download: ${name} failed (${e.message})`);
     fs.rmSync(tmp, { recursive: true, force: true });
+    notice = { text: `Couldn't download ${name}` };
   } finally { downloading = null; refreshTray(); }
 }
 // the widget's menu: catalog packs you don't have yet ([] when off, offline or not hosted)
@@ -443,7 +465,7 @@ let songJob = null;
 function chipNow() {
   const s = settings.coach && coach.suggestion();
   if (s) return { kind: "coach", text: s.text, icon: s.dir > 0 ? "▲" : "▼", applied: !!s.applied };
-  if (notice) return { kind: "notice", text: notice.text, icon: "▶" };
+  if (notice) return { kind: "notice", text: notice.text, icon: notice.file ? "▶" : "✓" };
   return null;
 }
 
@@ -673,8 +695,8 @@ ipcMain.handle("pack:load", (e, name) => {
 ipcMain.handle("samples:load", (e) => {
   if (!fromEngine(e)) return null;
   const out = {};
-  // the Rhodes: one velocity layer; the grand: octaves 2-6 (a full set would be a lot of memory for a melody)
-  const ONLY = { rhodes: /_v3\./, grand: /_[A-G]#?[2-6]_/ };
+  // the Rhodes: one velocity layer (v4: every note; v1 and v3 skip the top octaves); the grand: octaves 2-6 (a full set would be a lot of memory for a melody)
+  const ONLY = { rhodes: /_v4\./, grand: /_[A-G]#?[2-6]_/ };
   for (const inst of ["kalimba", "vibes", "piano", "rhodes", "grand"]) {
     const vcsl = path.join(__dirname, "samples", "vcsl", inst), dir = fs.existsSync(vcsl) ? vcsl : path.join(__dirname, "samples", inst);
     out[inst] = {};
@@ -941,7 +963,7 @@ ipcMain.on("chip", (e, answer) => {
     const s = coach.suggestion();
     if (answer === "yes" && !s.applied) actions.levelStep(s.dir); else coach.dismiss();
   } else {
-    if (answer === "yes") shell.openPath(notice.file);
+    if (answer === "yes" && notice.file) shell.openPath(notice.file);
     notice = null;
   }
   refreshTray();

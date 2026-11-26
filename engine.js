@@ -250,7 +250,7 @@ function makeInstruments(dest, context) {
     pianoLead: S?.piano && Object.keys(S.piano).length ? sampler(S.piano, { release: 1.2, volume: -8 }) : null,
     // the melody on a pack's own keyboard (manifest style.lead.inst "rhodes" or "grand"), and your typing on it (style.typing).
     // Volumes measured to sit at the vibraphone lead's level (melody) and between kalimba and low vibes (typing).
-    rhodesLead: S?.rhodes && Object.keys(S.rhodes).length ? sampler(S.rhodes, { release: 1.2, volume: -23 }) : null,
+    rhodesLead: S?.rhodes && Object.keys(S.rhodes).length ? sampler(S.rhodes, { release: 1.2, volume: -21 }) : null,
     grandLead: S?.grand && Object.keys(S.grand).length ? sampler(S.grand, { release: 1.2, volume: -2 }) : null,
     rhodesKey: S?.rhodes && Object.keys(S.rhodes).length ? sampler(S.rhodes, { release: 0.6, volume: -26 }).connect(delay) : null,
     grandKey: S?.grand && Object.keys(S.grand).length ? sampler(S.grand, { release: 0.8, volume: -9 }).connect(delay) : null,

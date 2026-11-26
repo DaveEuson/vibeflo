@@ -66,7 +66,7 @@ const TEXT = {
 // What the widget shows: { dir, text, applied } or null.
 function suggestion() {
   if (!current) return null;
-  if (current.applied) return { dir: current.dir, text: current.dir > 0 ? "Pushed it up a level" : "Brought it down a level", applied: true };
+  if (current.applied) return { dir: current.dir, text: current.dir > 0 ? "Pushed it up" : "Brought it down", applied: true };
   const [down, up] = TEXT[current.reason];
   return { dir: current.dir, text: current.reason === "frustrated" && current.dir > 0 ? up : down };
 }
