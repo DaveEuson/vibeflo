@@ -1,6 +1,6 @@
 # Credits
 
-VibeTunes' packs are rendered from these instrument recordings. Each set's licence file sits next to its samples in `samples/<set>/LICENSE` (or `samples/vcsl/LICENSE`).
+Vibeflo's packs are rendered from these instrument recordings. Each set's licence file sits next to its samples in `samples/<set>/LICENSE` (or `samples/vcsl/LICENSE`).
 
 ## Attribution required (CC BY)
 

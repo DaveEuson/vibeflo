@@ -63,7 +63,7 @@ function writeReadme(file, { title, summary, timeline, bpm, tempos, stems, track
   const changes = tempos.length > 1 ? tempos.map((t) => `  ${mmss(t.at)}  ${t.bpm} BPM (${t.pack})`).join("\n") : null;
   fs.writeFileSync(file, `${title}
 ${summary}
-Made with VibeTunes. Length ${mmss(seconds)}, ${keys.length > 1 ? `keys ${keys.join(", ")} (the key follows the story)` : `key ${keys[0] ?? "D minor"}`}.
+Made with Vibeflo. Length ${mmss(seconds)}, ${keys.length > 1 ? `keys ${keys.join(", ")} (the key follows the story)` : `key ${keys[0] ?? "D minor"}`}.
 
 THE STORY
 ${timeline}
@@ -104,7 +104,7 @@ ${lyrics.map((p) => `[${mmss(p.at)} ${p.name}]\n${p.lines.join("\n")}`).join("\n
 // 192-255 = varint length + data.
 const EV = { CHANNEL: 64, CH_TYPE: 21, AUDIO_CLIP: 4, TEMPO: 156, TITLE: 194, SAMPLE: 196, PLAYLIST: 233 };
 const CLIP_BASE = 20480;   // playlist items with an index below this are channel (audio) clips
-const VT_STEM = /\(FL Studio\)(?: \(\d+\))?[\\/]\d+ [^\\/]+\.wav\0*$/i;   // a stem from a VibeTunes export folder
+const VT_STEM = /\(FL Studio\)(?: \(\d+\))?[\\/]\d+ [^\\/]+\.wav\0*$/i;   // a stem from a Vibeflo export folder
 
 function flpEvents(buf) {
   if (buf.toString("latin1", 0, 4) !== "FLhd" || buf.toString("latin1", 14, 18) !== "FLdt" || buf.readUInt32LE(18) !== buf.length - 22) throw new Error("not an FL Studio project");
@@ -164,7 +164,7 @@ function writeFlp(file, buf, { title, stems, bpm, seconds }) {
     }
     out.push(buf.subarray(e.at, e.start + e.len));
   }
-  if (!moved.size) throw new Error("none of the template's audio clips is named like a VibeTunes stem");
+  if (!moved.size) throw new Error("none of the template's audio clips is named like a Vibeflo stem");
   const all = Buffer.concat(out);
   all.writeUInt32LE(all.length - 22, 18);
   flpEvents(all);   // re-walk our own output before saving it

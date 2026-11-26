@@ -1,4 +1,4 @@
-// Adds (or with --remove, removes) VibeTunes http hooks in the user-level Claude Code settings.
+// Adds (or with --remove, removes) Vibeflo http hooks in the user-level Claude Code settings.
 // Hooks are pure config: Claude Code POSTs each event's JSON to the app. If the app isn't running
 // the connection fails as a non-blocking error, so Claude is never held up.
 const fs = require("fs");
@@ -15,7 +15,7 @@ const remove = process.argv.includes("--remove");
 let settings = {};
 if (fs.existsSync(file)) {
   settings = JSON.parse(fs.readFileSync(file, "utf8"));   // throws on invalid JSON: never overwrite what we can't parse
-  fs.copyFileSync(file, file + ".vibetunes.bak");
+  fs.copyFileSync(file, file + ".vibeflo.bak");
 }
 const hooks = (settings.hooks ??= {});
 const ours = (g) => g.hooks?.some((h) => h.type === "http" && h.url === URL);
@@ -29,4 +29,4 @@ if (!Object.keys(hooks).length) delete settings.hooks;
 
 fs.writeFileSync(file + ".tmp", JSON.stringify(settings, null, 2) + "\n");
 fs.renameSync(file + ".tmp", file);
-console.log(`${remove ? "removed" : "installed"} VibeTunes hooks in ${file} (backup: settings.json.vibetunes.bak)`);
+console.log(`${remove ? "removed" : "installed"} Vibeflo hooks in ${file} (backup: settings.json.vibeflo.bak)`);

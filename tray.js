@@ -45,7 +45,7 @@ function createTray(actions) {
     lastKey = key;
     const ss = s.sessions;
     tray.setImage(icon(s.playing && !s.muted));
-    tray.setToolTip(`VibeTunes: ${s.nowPlaying}`);
+    tray.setToolTip(`Vibeflo: ${s.nowPlaying}`);
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: s.nowPlaying, enabled: false },
       { label: `${MODE_LABEL[ss.mode]}: ${ss.lead ?? "no session yet"}${s.intensity ? ` (${s.intensity})` : ""}`, enabled: false },
@@ -74,7 +74,7 @@ function createTray(actions) {
       { label: `Volume (${Math.round(s.volume * 100)}%)`, submenu: VOLUMES.map(([label, v]) => ({ label, type: "radio", checked: s.volume === v, click: () => actions.setVolume(v) })) },
       { label: "Settings…", sublabel: "sound, sessions, vocals, hotkeys, outputs", click: actions.openSettings },
       { type: "separator" },
-      { label: "Quit VibeTunes", click: actions.quit },
+      { label: "Quit Vibeflo", click: actions.quit },
     ]));
   }
   return { refresh };

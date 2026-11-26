@@ -1,4 +1,4 @@
-# VibeTunes
+# Vibeflo
 
 A tray app that plays a live soundtrack to your Claude Code sessions and your typing. Electron + Tone.js, Windows and macOS.
 
@@ -6,15 +6,15 @@ A tray app that plays a live soundtrack to your Claude Code sessions and your ty
 
 ```
 npm install
-npm run install-hooks     # adds http hooks to ~/.claude/settings.json (backup: settings.json.vibetunes.bak)
+npm run install-hooks     # adds http hooks to ~/.claude/settings.json (backup: settings.json.vibeflo.bak)
 npm start
 ```
 
-`npm run install-hooks -- --remove` takes the hooks out again. If VibeTunes isn't running, Claude Code just skips the hooks; nothing waits on it.
+`npm run install-hooks -- --remove` takes the hooks out again. If Vibeflo isn't running, Claude Code just skips the hooks; nothing waits on it.
 
 Try it without Claude: `npm run demo` (one session) or `npm run demo -- --band` (three).
 
-macOS: grant Accessibility when asked so typing can play along. Decline it and VibeTunes runs on Claude events only. Typing pauses on its own while a password field has Secure Input. Windows has no equivalent, so keystrokes still count there: only the rate is used, never which key.
+macOS: grant Accessibility when asked so typing can play along. Decline it and Vibeflo runs on Claude events only. Typing pauses on its own while a password field has Secure Input. Windows has no equivalent, so keystrokes still count there: only the rate is used, never which key.
 
 ## How it works
 
@@ -41,7 +41,7 @@ Inputs write one mood state (`energy`, `tension`, `vibe`, plus `duck`/`active`).
 
 The beat stays in while momentum is high. For the mouse, only that it moved or clicked is used (at most once a second), never where.
 
-**The DJ.** VibeTunes plays like a DJ reading the room. About every 5 minutes (and whenever the level changes) it mixes in the next "track":
+**The DJ.** Vibeflo plays like a DJ reading the room. About every 5 minutes (and whenever the level changes) it mixes in the next "track":
 - a new two-bar melody in whatever key is playing, loud while building, a hint while exploring, nearly gone when things are tense
 - a new set of 3 sections to rotate through
 - a filter sweep that brings the bed up from muffled
@@ -79,16 +79,16 @@ At the start of a work block (first event after 30 min quiet), a 3-tap check-in 
 
 Packs that share a level are each a step: ▲▼, the hotkeys, the coach and auto-level move one pack at a time in the order above (within a level, the slower one first). Pick any pack directly from the widget's genre menu.
 
-**More packs (downloads):** the app ships three packs (lofi, ambient, dnb); the others download on request. Click the pack name on the widget: packs you don't have show ⬇ and their size; press it and the pack downloads, is checked against the catalog's SHA-256, and appears in the list (and on the dial). Downloaded packs live in `%APPDATA%\vibetunes\packs-dl`. Settings → Music → **More packs** turns the catalog off (then nothing is fetched). To publish: `node scripts/publish-packs.js` writes one `.vtpack` per pack plus `packs.json` to `dist-packs/`; upload them side by side over https and set `CATALOG` in `main.js` to the `packs.json` URL. Until then the catalog is empty and the menu lists only installed packs. (For testing: `VIBETUNES_PACKS` points the app at another shipped-packs folder, `VIBETUNES_CATALOG` at another catalog, a `file:` URL allowed.)
+**More packs (downloads):** the app ships three packs (lofi, ambient, dnb); the others download on request. Click the pack name on the widget: packs you don't have show ⬇ and their size; press it and the pack downloads, is checked against the catalog's SHA-256, and appears in the list (and on the dial). Downloaded packs live in `%APPDATA%\vibeflo\packs-dl` (`%APPDATA%\vibetunes\packs-dl` on installs from before the rename, which keep their old data folder). Settings → Music → **More packs** turns the catalog off (then nothing is fetched). To publish: `node scripts/publish-packs.js` writes one `.vtpack` per pack plus `packs.json` to `dist-packs/`; upload them side by side over https and set `CATALOG` in `main.js` to the `packs.json` URL. Until then the catalog is empty and the menu lists only installed packs. (For testing: `VIBEFLO_PACKS` points the app at another shipped-packs folder, `VIBEFLO_CATALOG` at another catalog, a `file:` URL allowed.)
 
 Every pack has 12 sections: 8 minor and 4 bright. Half are variants: one of the pack's progressions with two chords swapped for others that do the same job, played with another section's patterns, and in lofi, house and bass with the two-bar kick and stab patterns flipped.
 
-**Your own mix** (Settings… → Music, on): about 15 seconds after the first launch, VibeTunes re-renders every pack's loops for this computer, in the background at low priority (about 10–12 minutes; the music plays on meanwhile). Each install gets its own seed, so the loops differ from everyone else's:
+**Your own mix** (Settings… → Music, on): about 15 seconds after the first launch, Vibeflo re-renders every pack's loops for this computer, in the background at low priority (about 10–12 minutes; the music plays on meanwhile). Each install gets its own seed, so the loops differ from everyone else's:
 - each pack's key moves by up to 2 semitones
 - each chord progression gets another section's drum and comp patterns, some start halfway through, and the variants swap different chords
 - the small details are new: velocities, noise, voicing phases
 
-When the new loops are ready they mix in at the next section. **Reroll** makes a fresh set. Off: the shipped loops everyone gets. When VibeTunes updates its sounds, your mix is rendered again from the same seed, so it stays yours. The loops live in the app data folder under `packs-own/` (about 65 MB). An FL Studio export uses the loops you have at the time, so after a Reroll an older song's export uses the new loops.
+When the new loops are ready they mix in at the next section. **Reroll** makes a fresh set. Off: the shipped loops everyone gets. When Vibeflo updates its sounds, your mix is rendered again from the same seed, so it stays yours. The loops live in the app data folder under `packs-own/` (about 65 MB). An FL Studio export uses the loops you have at the time, so after a Reroll an older song's export uses the new loops.
 
 **Extreme focus** is the softest step on the dial (−4, below ambient): one Bring it down from ambient, or pick it from Level. Claude's hits play at half strength, the melody is barely there, typing is the low vibraphone, and live vocal chops stay silent. Level suggestions and auto-adjust can step into and out of it like any other pack. The flutter is brown noise swelling 16 times a second (an isochronic pulse; no headphones needed). Evidence that such pulses sharpen focus is mixed; the steady, unchanging sound is the dependable part.
 
@@ -130,9 +130,9 @@ Tap the arrow to accept or × to dismiss. After a suggestion it stays quiet for 
 
 **Song gallery** (tray → Songs → Song gallery…): your saved songs, newest first, filtered by project. Play one (the live music fades out while it plays, and comes back when you pause or close), drag the bar to seek, open its timeline and lyrics, show it in its folder, or delete it: after asking, its MP3, `.txt` and FL Studio folder go to the Recycle Bin.
 
-Everything is saved in `Music/VibeTunes`. When one is ready, the chip above the widget says so; tap ▶ to play it.
+Everything is saved in `Music/Vibeflo` (the first launch after the rename moves `Music/VibeTunes` there). When one is ready, the chip above the widget says so; tap ▶ to play it.
 
-- **Session song ("your set"):** when a work block ends (30 minutes without Claude), VibeTunes turns the whole block into a 2–4 minute track. The block needs at least 10 minutes of music.
+- **Session song ("your set"):** when a work block ends (30 minutes without Claude), Vibeflo turns the whole block into a 2–4 minute track. The block needs at least 10 minutes of music.
   - It tells the block's story. The block is cut into stretches of about 5 active minutes, and each stretch becomes a section with a role:
     - **intro**
     - **exploring**
@@ -147,7 +147,7 @@ Everything is saved in `Music/VibeTunes`. When one is ready, the chip above the 
     - The same notes also go in a `.txt` next to the song.
   - Edits, reads and your typing come back in as the hits and notes you heard. Every passing test and commit gets its stinger.
   - The song starts with a quiet intro and ends with a resolve outro. It's rendered offline in about a minute while the live music keeps playing.
-  - The title is the project you worked on most plus the date, e.g. *VibeTunes – api – 2026-11-22 14.05*. Tray → **Songs → Make a song from this session** makes one any time from the block so far.
+  - The title is the project you worked on most plus the date, e.g. *Vibeflo – api – 2026-11-22 14.05*. Tray → **Songs → Make a song from this session** makes one any time from the block so far.
   - **Lyrics** (off by default; Settings… → Songs and vocals → **Lyrics in session songs**): words from your prompts and Claude's replies in that block, fitted to the story.
     - Each section takes the words from its own stretch of the session. Your most repeated phrase becomes the chorus, and it comes back in every building section and in the drop.
     - Struggle lines repeat what you said while things failed. The breakthrough is a shout, and the outro winds down.
@@ -172,18 +172,18 @@ Everything is saved in `Music/VibeTunes`. When one is ready, the chip above the 
     - The vocals are mixed into the song, and FL exports get them as a `vocals` stem.
     - The widget's mic button switches lyrics on and off. It's lit while they're on.
     - Lyrics carry your session's words: read them before you share a song.
-    - Only blocks started after you update can have lyrics: VibeTunes notes which transcripts a block used from then on.
+    - Only blocks started after you update can have lyrics: Vibeflo notes which transcripts a block used from then on.
 - **Export for FL Studio:** Tray → **Songs → Export "…" for FL Studio** re-renders your last song (same arrangement, same seed) into a folder:
   - **Stereo WAV stems:** one per layer (ambient, keys, beat, resolve) plus the hits. All start at 0:00 and add up to the song.
   - **A MIDI file:** tracks Claude, Typing, Band 1–4, Chords and Bass, with the story as markers.
   - **A README:** tempo, key, the story, tempo changes, and how to load it all in FL.
-  - **An FL project (`.flp`)**, once you've set a template. FL's format is closed, so VibeTunes doesn't build one from scratch: it copies a project you saved in your own FL and changes only the tempo, the title, each stem clip's sample and its length.
-    - Set it up once: drag a VibeTunes export's stems into FL's Playlist at bar 1 (add effects, mixer routing or synths if you like) and save. Then Tray → **Settings…** → Songs and vocals → **FL Studio template: Set…** and pick that project.
+  - **An FL project (`.flp`)**, once you've set a template. FL's format is closed, so Vibeflo doesn't build one from scratch: it copies a project you saved in your own FL and changes only the tempo, the title, each stem clip's sample and its length.
+    - Set it up once: drag a Vibeflo export's stems into FL's Playlist at bar 1 (add effects, mixer routing or synths if you like) and save. Then Tray → **Settings…** → Songs and vocals → **FL Studio template: Set…** and pick that project.
     - Clips are matched by stem name (`01 ambient.wav` → ambient). Everything else in the template is kept as it is.
     - If the template doesn't fit a song, the export says so in its log and gives stems + MIDI only.
   - Without a template: drag the stems into the Playlist, File → Import → MIDI file, and put your own synths on the channels. Either way the MIDI is a one-click import.
   - Chords and Bass come from packs that list a `chords` progression per section (the generated packs do).
-- **Record (MP3):** tray checkbox, or the red-dot button on the widget. Records what you hear (independent of the volume setting) until you untick it. Muted and silent stretches are left out. Recording always starts off when VibeTunes launches.
+- **Record (MP3):** tray checkbox, or the red-dot button on the widget. Records what you hear (independent of the volume setting) until you untick it. Muted and silent stretches are left out. Recording always starts off when Vibeflo launches.
 
 Session logs live in the app data folder under `sessions/` (one file per work block, the last 50 kept). They hold music state and event timing only: energy, vibe, which sounds played, how many keys were pressed, and the paths of the transcripts the block used. Never prompts, code or tool input.
 
@@ -264,4 +264,4 @@ The **Outputs** section has:
 
 Everything stays on this machine. The hook server listens on 127.0.0.1 only and rejects other Host headers. `hooks.jsonl` in the app data folder records event shapes (event, tool name, ids, folder), never prompts, tool input or output. Bash commands are pattern-matched for tests/commits and not stored. Prompt text is pattern-matched in memory for frustration and then dropped: never logged, stored or sent anywhere. Check-in answers go to `settings.json` and `checkins.jsonl` there.
 
-Lyrics are the one exception, and only once you turn them on. When a song is made, VibeTunes reads that block's words from Claude Code's own transcripts, in memory. Nothing is logged. The finished lyrics are kept with the song (MP3 tag, `.txt`, and `settings.json` for the FL export). With **Claude writes the lyrics** on, the key words and short phrases go to Anthropic through your `claude` command, the same place your session went.
+Lyrics are the one exception, and only once you turn them on. When a song is made, Vibeflo reads that block's words from Claude Code's own transcripts, in memory. Nothing is logged. The finished lyrics are kept with the song (MP3 tag, `.txt`, and `settings.json` for the FL export). With **Claude writes the lyrics** on, the key words and short phrases go to Anthropic through your `claude` command, the same place your session went.

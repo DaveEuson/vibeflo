@@ -49,7 +49,7 @@ const BAND = [
   [56, "web finishes: resolve", ev(B, "Stop")],
 ];
 const STEPS = process.argv.includes("--band") ? BAND : SOLO;
-const PORT = +process.env.VIBETUNES_PORT || 4777;
+const PORT = +process.env.VIBEFLO_PORT || 4777;
 
 (async () => {
   const t0 = Date.now();
@@ -58,6 +58,6 @@ const PORT = +process.env.VIBETUNES_PORT || 4777;
     try {
       await fetch(`http://127.0.0.1:${PORT}/hook`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (label) console.log(`${Math.floor(at / 60)}:${String(at % 60).padStart(2, "0")}  ${label}`);
-    } catch { console.error("VibeTunes isn't running. Start it with: npm start"); process.exit(1); }
+    } catch { console.error("Vibeflo isn't running. Start it with: npm start"); process.exit(1); }
   }
 })();

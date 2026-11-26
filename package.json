@@ -1,5 +1,6 @@
 {
-  "name": "vibetunes",
+  "name": "vibeflo",
+  "productName": "Vibeflo",
   "version": "0.1.0",
   "private": true,
   "description": "Adaptive soundtrack for vibecoding with Claude Code",

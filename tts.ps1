@@ -1,4 +1,4 @@
-# Windows voice for VibeTunes vocals: speaks each line of a job file into its own WAV with System.Speech.
+# Windows voice for Vibeflo vocals: speaks each line of a job file into its own WAV with System.Speech.
 # Job: JSON array of { text, rate (-10..10), out (wav path) }. Text is spoken as plain text, never as SSML.
 # -Voice: an installed voice's name ("" = the system default). -List: print the installed voices' names instead.
 param([string]$Job, [string]$Voice = "", [switch]$List)

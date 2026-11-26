@@ -1,4 +1,4 @@
-// VibeTunes main process: inputs (hook endpoint, transcript tailer) -> mood -> hidden engine window.
+// Vibeflo main process: inputs (hook endpoint, transcript tailer) -> mood -> hidden engine window.
 const { app, BrowserWindow, dialog, globalShortcut, ipcMain, screen, session, shell } = require("electron");
 const http = require("http");
 const os = require("os");
@@ -17,7 +17,7 @@ const lyrics = require("./lyrics");
 const tts = require("./tts");
 const { createTray } = require("./tray");
 
-const PORT = +process.env.VIBETUNES_PORT || 4777;   // override only for side-by-side testing; hooks point at 4777
+const PORT = +process.env.VIBEFLO_PORT || 4777;   // override only for side-by-side testing; hooks point at 4777
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
 // Intensity: bigger models and more effort play harder. Tiers by model family; unknown counts as the middle.
 const MODEL_TIER = [[/haiku/i, 0, "Haiku"], [/sonnet/i, 0.5, "Sonnet"], [/opus/i, 0.9, "Opus"], [/fable/i, 1, "Fable"]];
@@ -28,7 +28,7 @@ function intensityOf(s) {
   return { value: ((t?.[1] ?? 0.5) + (effort ? EFFORT_LEVEL[effort] : 0.5)) / 2, label: [t?.[2], effort && `${effort} effort`].filter(Boolean).join(", ") };
 }
 const MAX_BODY = 8 * 1024 * 1024;   // PostToolUse carries tool output; anything bigger is dropped
-const PACKS = process.env.VIBETUNES_PACKS ?? path.join(__dirname, "packs");   // the packs the app ships (env: a test of a fresh install)
+const PACKS = process.env.VIBEFLO_PACKS ?? path.join(__dirname, "packs");   // the packs the app ships (env: a test of a fresh install)
 const VIBE_LABEL = { explore: "Exploring", build: "Building", resolve: "Resolving" };
 
 // Check-in. A work block starts with the first Claude event after this long without one.
@@ -39,12 +39,17 @@ const STEP_UP = { low: "mid", mid: "high", high: "high" };
 const MOODS = { calm: -0.03, flat: 0, tense: 0 };      // calm sits a touch lower
 const AIMS = new Set(["match", "lift"]);
 
+// Renamed from VibeTunes: an install from before keeps its data folder (settings, your own mix, downloaded packs);
+// a new one gets %APPDATA%\\vibeflo. Set before anything reads userData (the single-instance lock does).
+{ const old = path.join(app.getPath("appData"), "vibetunes"), now = path.join(app.getPath("appData"), "vibeflo");
+  app.setPath("userData", fs.existsSync(path.join(old, "settings.json")) && !fs.existsSync(path.join(now, "settings.json")) ? old : now); }   // Electron may make an empty one by itself
+
 // One instance at a time, and the newest wins: a second launch tells the running one to quit, then takes over once
 // it's gone. So `npm start` always runs the code on disk instead of bouncing off yesterday's copy.
-app.on("second-instance", () => { console.log("a new VibeTunes launch is taking over; quitting"); app.quit(); });
+app.on("second-instance", () => { console.log("a new Vibeflo launch is taking over; quitting"); app.quit(); });
 async function takeOver() {
   if (app.requestSingleInstanceLock()) return true;
-  console.log("VibeTunes is already running: replacing it...");
+  console.log("Vibeflo is already running: replacing it...");
   for (let i = 0; i < 40; i++) {   // up to 10 s for it to shut down
     await new Promise((r) => setTimeout(r, 250));
     if (app.requestSingleInstanceLock()) return true;
@@ -151,7 +156,7 @@ function listSongs() {
   try { names = fs.readdirSync(songsDir()); } catch {}
   galleryList = names.filter((n) => n.endsWith(".mp3")).map((n) => {
     const mp3 = path.join(songsDir(), n), base = mp3.slice(0, -4), txt = base + ".txt", fl = base + " (FL Studio)";
-    const name = n.slice(0, -4).replace(/^VibeTunes – /, ""), parts = name.split(" – ");
+    const name = n.slice(0, -4).replace(/^(?:Vibeflo|VibeTunes) – /, ""), parts = name.split(" – ");   // songs made before the rename too
     let text = ""; try { text = fs.readFileSync(txt, "utf8").split("\n").slice(1).join("\n").trim(); } catch {}   // line 1 is the title
     return { mp3, txt, fl, title: name, project: parts.length > 1 ? parts[0] : "", date: fs.statSync(mp3).mtimeMs, url: require("url").pathToFileURL(mp3).href, text, hasFL: fs.existsSync(fl) };
   }).sort((a, b) => b.date - a.date);
@@ -160,7 +165,7 @@ function listSongs() {
 function openGallery() {
   if (galleryWin) { galleryWin.show(); galleryWin.focus(); return; }
   galleryWin = new BrowserWindow({
-    width: 560, height: 680, minWidth: 420, minHeight: 360, show: false, title: "VibeTunes songs", backgroundColor: "#16151a", autoHideMenuBar: true,
+    width: 560, height: 680, minWidth: 420, minHeight: 360, show: false, title: "Vibeflo songs", backgroundColor: "#16151a", autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
   });
   galleryWin.loadFile("gallery.html");
@@ -209,10 +214,10 @@ function renderMix(seed = Math.floor(Math.random() * 2 ** 31)) {
 }
 
 // ---- More packs: a catalog (packs.json: [{ name, level, bpm, size, sha256, file }]) with one .vtpack file per pack
-// beside it (scripts/publish-packs.js makes both). CATALOG stays empty until the packs are hosted; VIBETUNES_CATALOG
+// beside it (scripts/publish-packs.js makes both). CATALOG stays empty until the packs are hosted; VIBEFLO_CATALOG
 // points it elsewhere (a file: URL for testing; anything else must be https). Nothing is fetched while
 // settings.packCatalog is off, and a pack downloads only when you press its button.
-const CATALOG = process.env.VIBETUNES_CATALOG ?? "";
+const CATALOG = process.env.VIBEFLO_CATALOG ?? "";
 const PACK_FILE = /^[\w-]+\.vtpack$/, MAX_PACK = 200 * 1024 * 1024;
 let catalog = null, catalogAt = 0, catalogFailedAt = 0, downloading = null;   // downloading: { name, got, size }
 // bytes from an https (or, for tests, file) URL, at most max; onProgress(bytesSoFar) while it arrives
@@ -306,7 +311,7 @@ ipcMain.on("widget:download", (e, name) => { if (fromWidget(e) && typeof name ==
 function openSettings() {
   if (settingsWin) { settingsWin.show(); settingsWin.focus(); return; }
   settingsWin = new BrowserWindow({
-    width: 600, height: 760, minWidth: 460, minHeight: 400, show: false, title: "VibeTunes settings", backgroundColor: "#16151a", autoHideMenuBar: true,
+    width: 600, height: 760, minWidth: 460, minHeight: 400, show: false, title: "Vibeflo settings", backgroundColor: "#16151a", autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
   });
   settingsWin.loadFile("settings.html");
@@ -412,9 +417,17 @@ function refreshTray() {   // tray + widget views
   });
 }
 
-// ---- Songs: session songs and recordings land in Music/VibeTunes ----
+// ---- Songs: session songs and recordings land in Music/Vibeflo ----
 const flTemplate = () => path.join(app.getPath("userData"), "fl-template.flp");   // the user's own FL project, picked in the tray
-const songsDir = () => path.join(app.getPath("music"), "VibeTunes");
+const songsDir = () => path.join(app.getPath("music"), "Vibeflo");
+// Renamed from VibeTunes: move the old songs folder once (a rename, nothing deleted), if there's no new one yet
+function moveOldSongs() {
+  const old = path.join(app.getPath("music"), "VibeTunes");
+  if (fs.existsSync(old) && !fs.existsSync(songsDir())) {
+    try { fs.renameSync(old, songsDir()); console.log(`songs: moved ${old} to ${songsDir()}`); }
+    catch (e) { console.warn(`songs: couldn't move ${old} (${e.message}); new songs go to ${songsDir()}`); }
+  }
+}
 const SONG_MIN_ACTIVE_S = 10 * 60;   // a block needs this much music time before it gets a song of its own
 const stamp = (t) => { const d = new Date(t), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`; };
 const safeName = (s) => s.replace(/[<>:"/\\|?*\x00-\x1f]/g, "-").slice(0, 120);
@@ -430,7 +443,7 @@ function id3(title, notes = {}) {
   const text = (id, t) => frame(id, Buffer.concat([Buffer.from([1]), u16(t)]));
   const described = (id, t) => frame(id, Buffer.concat([Buffer.from([1]), Buffer.from("eng"), u16(""), Buffer.from([0, 0]), u16(t)]));   // COMM / USLT
   const frames = Buffer.concat([
-    text("TIT2", title), text("TPE1", "VibeTunes"),
+    text("TIT2", title), text("TPE1", "Vibeflo"),
     ...(notes.summary ? [described("COMM", notes.summary)] : []),
     ...(notes.timeline ? [described("USLT", notes.timeline)] : []),
   ]), n = frames.length;
@@ -783,7 +796,7 @@ ipcMain.handle("song:save", async (e, { title, bytes, summary, timeline }) => {
   if (!fromEngine(e) || !songJob) return null;
   const job = songJob, lyr = job.lyr ?? null;   // made mid-render (song:words)
   fs.mkdirSync(songsDir(), { recursive: true });
-  const file = freePath(safeName(`VibeTunes – ${title}`)), notes = { summary: String(summary || ""), timeline: String(timeline || ""), lyrics: lyr?.text };
+  const file = freePath(safeName(`Vibeflo – ${title}`)), notes = { summary: String(summary || ""), timeline: String(timeline || ""), lyrics: lyr?.text };
   fs.writeFileSync(file, Buffer.concat([id3(String(title), notes), Buffer.from(bytes)]));
   // Track notes next to the song, easy to paste wherever you share it.
   fs.writeFileSync(file.replace(/\.mp3$/, ".txt"), `${title}\n${notes.summary}\n\n${notes.timeline}\n${lyr ? `\nLYRICS\n\n${lyr.text}\n` : ""}`);
@@ -903,9 +916,9 @@ const actions = {
   setRecording(on) {
     if (on && !recStream) {
       fs.mkdirSync(songsDir(), { recursive: true });
-      recFile = freePath(safeName(`VibeTunes recording ${stamp(Date.now())}`));
+      recFile = freePath(safeName(`Vibeflo recording ${stamp(Date.now())}`));
       recStream = fs.createWriteStream(recFile);
-      recStream.write(id3(`VibeTunes recording ${stamp(Date.now())}`));
+      recStream.write(id3(`Vibeflo recording ${stamp(Date.now())}`));
       recBytes = 0;
       engine?.webContents.send("record", true);
     } else if (!on && recStream) engine?.webContents.send("record", false);   // the engine flushes, then sends record:end
@@ -918,15 +931,15 @@ const actions = {
     let entries;
     try { entries = sessionlog.read(ls.block).entries.slice(0, ls.n); } catch { console.warn("fl: that song's session log is gone"); return; }
     fs.mkdirSync(songsDir(), { recursive: true });
-    let folder = path.join(songsDir(), safeName(`VibeTunes – ${ls.title} (FL Studio)`));
-    for (let i = 2; fs.existsSync(folder); i++) folder = path.join(songsDir(), safeName(`VibeTunes – ${ls.title} (FL Studio) (${i})`));
+    let folder = path.join(songsDir(), safeName(`Vibeflo – ${ls.title} (FL Studio)`));
+    for (let i = 2; fs.existsSync(folder); i++) folder = path.join(songsDir(), safeName(`Vibeflo – ${ls.title} (FL Studio) (${i})`));
     fs.mkdirSync(folder);
     songBusy = true;
     flJob = { folder, title: ls.title, lyrics: Array.isArray(ls.lyrics) ? ls.lyrics : null };
     console.log(`fl: exporting "${ls.title}"`);
     engine.webContents.send("export-fl", { entries, startPack: ls.startPack, project: ls.project, seed: ls.seed, title: ls.title });
   },
-  // Pick an FL project to use as the template for .flp exports: one where a VibeTunes export's stems sit in the Playlist.
+  // Pick an FL project to use as the template for .flp exports: one where a Vibeflo export's stems sit in the Playlist.
   async setFlTemplate() {
     const fl = path.join(app.getPath("documents"), "Image-Line", "FL Studio", "Projects");
     const { canceled, filePaths } = await dialog.showOpenDialog({ title: "FL Studio template", defaultPath: fs.existsSync(fl) ? fl : undefined, filters: [{ name: "FL Studio project", extensions: ["flp"] }], properties: ["openFile"] });
@@ -989,7 +1002,8 @@ ipcMain.on("widget:record", (e) => { if (fromWidget(e)) actions.setRecording(!re
 ipcMain.on("widget:ready", () => refreshTray());
 
 app.whenReady().then(async () => {
-  if (!(await takeOver())) { console.log("The running VibeTunes didn't quit. Use Quit VibeTunes in its tray menu, then try again."); app.exit(1); return; }
+  if (!(await takeOver())) { console.log("The running Vibeflo didn't quit. Use Quit Vibeflo in its tray menu, then try again."); app.exit(1); return; }
+  moveOldSongs();
   // Only the engine page gets MIDI and output-device names; nothing else is ever granted. Electron files even a plain
   // requestMIDIAccess() as "midiSysex"; the engine never sends SysEx, only notes and all-notes-off.
   const MIDI = new Set(["midi", "midiSysex"]);
@@ -1026,8 +1040,8 @@ app.whenReady().then(async () => {
   setTimeout(() => {
     if (settings.ownMix && (settings.ownSeed === null || settings.ownStamp !== genStamp() || !fs.existsSync(ownDir()))) renderMix(settings.ownSeed ?? undefined);
   }, 15000);
-  if (process.env.VIBETUNES_OPEN === "gallery") openGallery();   // for testing: these windows without the tray
-  if (process.env.VIBETUNES_OPEN === "settings") openSettings();
+  if (process.env.VIBEFLO_OPEN === "gallery") openGallery();   // for testing: these windows without the tray
+  if (process.env.VIBEFLO_OPEN === "settings") openSettings();
   tts.voices().then((v) => { voiceList = v; refreshTray(); }).catch((err) => console.warn(`voices: none found (${err.message})`));
   setInterval(() => {
     const energyOf = transcript.poll();

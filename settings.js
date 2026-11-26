@@ -91,7 +91,7 @@ function render(s) {
       toggle("liveVocals", "Live vocal chops", "faint words from your prompt, spoken as you work", s.liveVocals, (v) => act("setExtra", "liveVocals", v)),
       toggle("callResponse", "Call and response", "a line for your prompt, an answer from Claude's reply", s.callResponse, (v) => act("setExtra", "callResponse", v), s.liveVocals),
       choose("voice", "Singing voice", null, [["", "System default"], ...voices.map((v) => [v, v.replace(/^Microsoft /, "")])], s.voice, (v) => act("setVoice", v), s.vocals || s.liveVocals),
-      row("FL Studio template", s.flTemplate ? "set: exports include a .flp" : "an FL project with a VibeTunes export's stems in the Playlist",
+      row("FL Studio template", s.flTemplate ? "set: exports include a .flp" : "an FL project with a Vibeflo export's stems in the Playlist",
         [button("flSet", s.flTemplate ? "Change…" : "Set…", () => act("setFlTemplate")), s.flTemplate ? button("flClear", "Clear", () => act("clearFlTemplate")) : null].filter(Boolean)),
       row("Your songs", null, [button("gallery", "Song gallery", () => act("openGallery")), button("folder", "Open folder", () => act("openSongs"))])),
     section("Extras",
