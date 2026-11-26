@@ -96,7 +96,7 @@ function setPacks(list, cur) {
   const key = JSON.stringify([list, cur]);
   if (key === JSON.stringify([packs, current])) return;
   packs = list ?? []; current = cur;
-  $("packmenu").replaceChildren(...packs.map((p) => {
+  $("packmenu").replaceChildren(...[...packs].reverse().map((p) => {   // hardest and fastest on top, nearest the ▲
     const b = document.createElement("button");
     b.className = "pm"; b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(p.name === current));
     b.append(p.name);

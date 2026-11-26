@@ -89,17 +89,20 @@ function readManifest(name, dir = packDir(name)) {
 }
 
 // Level dial: packs with a numeric "level" in their manifest (-4 extreme focus, -3 ambient, -2 jazz ... 0 house ... +3 drum & bass).
-// Read once at startup; packs without a level can still be picked, they just sit off the dial.
+// Read once at startup; several packs can share a level. Packs without a level can still be picked, they just sit off the dial.
 let packCache = null;
 const packs = () => (packCache ??= listPacks().flatMap((name) => {
   let m;
   try { m = readManifest(name, path.join(PACKS, name)); } catch (e) { console.warn(`pack ${name} skipped: ${e.message}`); return []; }   // level and style: the shipped pack's, whatever mix plays
   return [{ name, level: Number.isInteger(m.level) ? m.level : null, bpm: m.bpm, chops: m.style?.chops !== false }];
-}).sort((a, b) => (a.level ?? 99) - (b.level ?? 99) || a.name.localeCompare(b.name)));
+}).sort((a, b) => (a.level ?? 99) - (b.level ?? 99) || (a.bpm ?? 0) - (b.bpm ?? 0) || a.name.localeCompare(b.name)));   // within a level: slower first
 const levelOf = (name) => packs().find((p) => p.name === name)?.level ?? null;
 const levelRange = () => { const l = packs().map((p) => p.level).filter((x) => x !== null); return l.length ? [Math.min(...l), Math.max(...l)] : [0, 0]; };
-// One step up (+1) or down (-1) from the current pack: the nearest pack on the dial in that direction.
+// One step up (+1) or down (-1) from the current pack: the next pack on the dial, in dial order (level, then tempo),
+// so packs sharing a level are each a step. Off the dial: the nearest level in that direction.
 function packStep(dir) {
+  const dial = packs().filter((p) => p.level !== null), i = dial.findIndex((p) => p.name === settings.pack);
+  if (i >= 0) return dial[i + dir]?.name ?? null;
   const cur = levelOf(settings.pack) ?? 0;
   const cands = packs().filter((p) => p.level !== null && (dir > 0 ? p.level > cur : p.level < cur));
   cands.sort((a, b) => dir * (a.level - b.level));

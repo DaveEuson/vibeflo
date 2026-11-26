@@ -586,7 +586,7 @@ function dnbSection(CH, v) {
   return { ambient, keys: L.buf(), beat, bass, resolve: resolveLayer(L, CH, v, true) };   // no keys layer in dnb: the chords are the pad
 }
 
-// level: where the pack sits on the harder/softer dial (-4 extreme focus, -3 ambient, -2 jazz ... 0 house ... +3 drum & bass)
+// level: where the pack sits on the harder/softer dial (-4 extreme focus ... +3 drum & bass); several packs can share a level
 // home: the pack's key. Each pack has its minor sections plus BRIGHT (major) ones in that key.
 // ---- Fills: one bar of drums the engine lays over a section's last bar, some of the time, into the beat layer,
 // with a crash on the next section's downbeat. Three per pack: a snare roll, a tom run, a build. [step, drum, vel] ----
@@ -618,7 +618,7 @@ function makeFills(bpm, f) {
   });
 }
 
-// ---- more genres: neoclassical, synthwave, boom bap, techno, botanica (off the harder/softer dial: pick them from the widget's genre menu) ----
+// ---- more genres: neoclassical, synthwave, boom bap, techno, botanica (on the dial between the first eight) ----
 // echo: a feedback delay (dub stabs, synth arps). The repeats are darkened a little each time.
 function echo(b, time, fb = 0.4, fc = 3000) {
   const d = Math.round(time * SR), out = new Float32Array(b.length), a = 1 - Math.exp(-TAU * fc / SR); let lp = 0;
@@ -853,8 +853,8 @@ const PACKS = [
     },
   },
   {
-    // the genres below have no level: they sit off the harder/softer dial and are picked from the widget's genre menu
-    name: "neoclassical", home: "A", bpm: 66, bars: 8, sections: NEO_SECTIONS, make: neoSection,
+    // the genres below share dial levels with the first eight; on the dial, the slower of two at a level comes first
+    name: "neoclassical", level: -3, home: "A", bpm: 66, bars: 8, sections: NEO_SECTIONS, make: neoSection,
     style: { lead: { piano: true, octave: 4, level: 0.5 }, typing: "low", bells: "ep", hitLevel: 0.6, chops: false },
     layers: {
       ambient: { explore: [0.6, 0.5], build: [0.5, 0.45], resolve: [0.45, 0.45] },
@@ -864,7 +864,7 @@ const PACKS = [
     },
   },
   {
-    name: "synthwave", home: "A", bpm: 100, bars: 8, sections: SYNTH_SECTIONS, bright: DNB_HARD_BRIGHT, relative: true, make: synthwaveSection, pump: 0.35, fill: { vel: 0.9, crash: 0.35 },
+    name: "synthwave", level: 1, home: "A", bpm: 100, bars: 8, sections: SYNTH_SECTIONS, bright: DNB_HARD_BRIGHT, relative: true, make: synthwaveSection, pump: 0.35, fill: { vel: 0.9, crash: 0.35 },
     style: { lead: { octave: 4, level: 0.7 }, hits: "synth", bells: "ep" },
     layers: {
       ambient: { explore: [0.8, 0.6], build: [0.5, 0.4], resolve: [0.6, 0.6] },
@@ -874,7 +874,7 @@ const PACKS = [
     },
   },
   {
-    name: "boom bap", home: "G", bpm: 88, bars: 8, sections: BAP_SECTIONS, make: boomBapSection, pump: 0.2, fill: { swing: 0.18, vel: 0.8, crash: 0.2 },
+    name: "boom bap", level: -1, home: "G", bpm: 88, bars: 8, sections: BAP_SECTIONS, make: boomBapSection, pump: 0.2, fill: { swing: 0.18, vel: 0.8, crash: 0.2 },
     style: { lead: { octave: 4, level: 0.65 }, typing: "hat", bells: "ep" },
     layers: {
       ambient: { explore: [0.8, 0.6], build: [0.5, 0.4], resolve: [0.6, 0.6] },
@@ -884,7 +884,7 @@ const PACKS = [
     },
   },
   {
-    name: "techno", home: "A", bpm: 130, bars: 8, sections: TECHNO_SECTIONS, bright: TECHNO_BRIGHT, relative: true, make: technoSection, pump: 0.45, fill: { vel: 0.8, crash: 0.3 },
+    name: "techno", level: 2, home: "A", bpm: 130, bars: 8, sections: TECHNO_SECTIONS, bright: TECHNO_BRIGHT, relative: true, make: technoSection, pump: 0.45, fill: { vel: 0.8, crash: 0.3 },
     style: { lead: { octave: 3, level: 0.5 }, typing: "hat", hits: "tick", bandLevel: 0.6, bells: "ep", chops: false },
     layers: {
       ambient: { explore: [0.7, 0.5], build: [0.4, 0.3], resolve: [0.6, 0.6] },
@@ -894,7 +894,7 @@ const PACKS = [
     },
   },
   {
-    name: "botanica", home: "F", bpm: 92, bars: 8, sections: BOT_SECTIONS, bright: WARM, relative: true, make: botanicaSection,
+    name: "botanica", level: 0, home: "F", bpm: 92, bars: 8, sections: BOT_SECTIONS, bright: WARM, relative: true, make: botanicaSection,
     style: { lead: { octave: 4, level: 0.8 } },
     layers: {
       ambient: { explore: [0.85, 0.7], build: [0.6, 0.5], resolve: [0.65, 0.65] },

@@ -64,15 +64,20 @@ At the start of a work block (first event after 30 min quiet), a 3-tap check-in 
 | Level | Pack | Tempo |
 |---|---|---|
 | −4 | extreme focus (drone, brown noise, a faint 16 Hz flutter, the odd soft note; no drums) | 60 |
-| −3 | ambient | 70 |
+| −3 | neoclassical (solo grand piano arpeggios and a slow melody over strings; no drums) | 66 |
+| −3 | ambient (strings and pads, wind, a soft Rhodes line) | 70 |
 | −2 | jazz (swung trio: ride and brushes, walking upright bass, vibraphone comping) | 104 |
-| −1 | lofi | 80 |
-| 0 | house | 122 |
+| −1 | lofi (Rhodes, a dusty kit, upright bass, vinyl) | 80 |
+| −1 | boom bap (swung, a piano chop, hard kick and snare, upright bass, vinyl) | 88 |
+| 0 | botanica (kalimba, vibraphone, rain, a shaker and a soft kick) | 92 |
+| 0 | house (grand piano stabs, electric bass, four on the floor) | 122 |
+| +1 | synthwave (echoing synth arpeggio, driving bass, gated snare) | 100 |
 | +1 | bass (half-time, wobble) | 140 |
-| +2 | liquid (dark liquid drum & bass: low Rhodes-like chords, pads, rolling hats) | 174 |
+| +2 | techno (steady kick, offbeat hats, a dub chord stab) | 130 |
+| +2 | liquid (dark liquid drum & bass: Rhodes chords, pads, rolling hats) | 174 |
 | +3 | dnb (drum & bass: punchy two-step over a chopped break, rolling growl bass, dark minor chords; no melody unless you turn it on, typing on a closed hat, Claude's hits a soft tick) | 174 |
 
-Five more genres sit off the dial (no level), picked from the widget's genre menu: **neoclassical** (66 BPM, solo piano arpeggios and a slow melody, strings underneath, no drums), **synthwave** (100, echoing synth arpeggio, driving bass, gated snare), **boom bap** (88, swung, dusty piano chop, hard kick and snare, vinyl crackle), **techno** (130, steady kick, offbeat hats, dub chord stab) and **botanica** (92, kalimba, marimba, rain and a shaker). The ▲▼ buttons and hotkeys still step through the eight on the dial.
+Packs that share a level are each a step: ▲▼, the hotkeys, the coach and auto-level move one pack at a time in the order above (within a level, the slower one first). Pick any pack directly from the widget's genre menu.
 
 Every pack has 12 sections: 8 minor and 4 bright. Half are variants: one of the pack's progressions with two chords swapped for others that do the same job, played with another section's patterns, and in lofi, house and bass with the two-bar kick and stab patterns flipped.
 
