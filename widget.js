@@ -9,7 +9,11 @@ const speaker = (v) => `<svg viewBox="0 0 12 12" fill="none" stroke="currentColo
   : `<path d="M8.4 4.4a2.2 2.2 0 0 1 0 3.2"/>${v > 0.5 ? '<path d="M9.8 3a4.2 4.2 0 0 1 0 6"/>' : ""}`}</svg>`;
 const $ = (id) => document.getElementById(id);
 let pose = "idle", partyUntil = 0, cycle, mascot = true;
-const CYCLE_MS = 20000;   // Bop and the level meter take turns this often
+const CYCLE_MS = 20000;
+// The DJ: each pack's own (Settings → Extras → Avatar can pick one for every pack). Packs not listed get Bop.
+const DJS = { bop: "Bop", volt: "Volt", fern: "Fern", nova: "Nova", scat: "Scat", rue: "Rue" };
+const DJ_OF = { "extreme focus": "nova", neoclassical: "nova", ambient: "fern", botanica: "fern", jazz: "scat", house: "scat",
+  lofi: "bop", dnb: "bop", "boom bap": "rue", liquid: "rue", synthwave: "volt", bass: "volt", techno: "volt" };   // Bop and the level meter take turns this often
 
 function show(which) {
   $("slot").className = `show-${mascot ? which : "meter"}`;   // Bop switched off: the meter only
@@ -25,6 +29,12 @@ vt.onState((s) => {
   $("play").setAttribute("aria-label", s.sounding ? "Stop music" : "Play music");
   $("packname").textContent = s.pack;
   setPacks(s.packs, s.pack, s.downloading);
+  const dj = DJS[s.avatar] ? s.avatar : DJ_OF[s.pack] ?? "bop";
+  if ($("bop").dataset.avatar !== dj) {
+    $("bop").dataset.avatar = dj;
+    $("bop").setAttribute("aria-label", `${DJS[dj]}, the DJ`);
+    $("slot").setAttribute("aria-label", `Switch between ${DJS[dj]} and the level meter`); $("slot").title = `Click to switch between ${DJS[dj]} and the meter`;
+  }
   if (s.mascot !== undefined && s.mascot !== mascot) { mascot = s.mascot; show(mascot ? "bop" : "meter"); }
   // level dial
   $("up").disabled = !s.canUp; $("down").disabled = !s.canDown;

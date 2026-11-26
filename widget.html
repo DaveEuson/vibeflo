@@ -117,7 +117,16 @@
     .meter.on i:nth-child(4) { animation-delay: calc(var(--beat) * -0.75); animation-duration: calc(var(--beat) / 2); }
     .meter.on i:nth-child(5) { animation-delay: calc(var(--beat) * -0.6); }
     @keyframes level { from { height: 3px; } to { height: calc(8px + 18px * var(--amp)); } }
-    #bop { overflow: visible; pointer-events: none; }
+    #bop { overflow: visible; pointer-events: none; --skin: var(--accent); --belly: #ffc768; --limb: #c9780a; --cheek: #ff7a59; }
+    /* the DJs: one rig (so every pose works for all), each with its own colours and one accessory */
+    #bop .acc { display: none; }
+    #bop:not([data-avatar]) .acc-bop, #bop[data-avatar="bop"] .acc-bop, #bop[data-avatar="volt"] .acc-volt, #bop[data-avatar="fern"] .acc-fern,
+    #bop[data-avatar="nova"] .acc-nova, #bop[data-avatar="scat"] .acc-scat, #bop[data-avatar="rue"] .acc-rue { display: inline; }
+    #bop[data-avatar="volt"] { --skin: #7fa9c9; --belly: #c3dcec; --limb: #4f7a96; --cheek: #ff6fb0; }
+    #bop[data-avatar="fern"] { --skin: #7cc576; --belly: #d4f0c2; --limb: #4b8f4a; --cheek: #ff8a7a; }
+    #bop[data-avatar="nova"] { --skin: #9b86e0; --belly: #d9cff7; --limb: #6a55b5; --cheek: #ff8fc0; }
+    #bop[data-avatar="scat"] { --skin: #8a8d99; --belly: #d9dbe2; --limb: #5d606c; --cheek: #ff9aa8; }
+    #bop[data-avatar="rue"] { --skin: #ef7d3c; --belly: #fff1e4; --limb: #b9541f; --cheek: #ff6a5a; }
     #bop .sway, #bop .bounce, #bop .arm { transform-box: view-box; }
     #bop .sway { transform-origin: 26px 58px; }
     #bop .bounce { transform-origin: 26px 58px; }
@@ -196,10 +205,16 @@
     <g class="sway"><g class="bounce">
       <ellipse cx="19" cy="57" rx="5.5" ry="3" fill="var(--ink)"/>
       <ellipse cx="33" cy="57" rx="5.5" ry="3" fill="var(--ink)"/>
-      <ellipse cx="26" cy="38" rx="17" ry="18" fill="var(--accent)"/>
-      <ellipse cx="26" cy="45" rx="10" ry="7.5" fill="#ffc768" opacity=".55"/>
-      <circle cx="15.5" cy="41" r="2.2" fill="#ff7a59" opacity=".45"/>
-      <circle cx="36.5" cy="41" r="2.2" fill="#ff7a59" opacity=".45"/>
+      <g class="acc acc-scat"><path d="M11 29 L13 12 L24 22 Z" fill="var(--skin)"/><path d="M41 29 L39 12 L28 22 Z" fill="var(--skin)"/>
+        <path d="M14 25 L15 16 L21 22 Z" fill="#ffb3c1"/><path d="M38 25 L37 16 L31 22 Z" fill="#ffb3c1"/></g>
+      <g class="acc acc-rue"><path d="M12 31 L9 9 L25 21 Z" fill="var(--skin)"/><path d="M40 31 L43 9 L27 21 Z" fill="var(--skin)"/>
+        <path d="M10.5 15 L9 9 L14.5 12.5 Z" fill="#3a2b2b"/><path d="M41.5 15 L43 9 L37.5 12.5 Z" fill="#3a2b2b"/></g>
+      <ellipse cx="26" cy="38" rx="17" ry="18" fill="var(--skin)"/>
+      <ellipse cx="26" cy="45" rx="10" ry="7.5" fill="var(--belly)" opacity=".55"/>
+      <g class="acc acc-volt"><rect x="12" y="30" width="28" height="10" rx="5" fill="#1d2b3a" opacity=".3"/>
+        <circle cx="9.5" cy="40" r="1.6" fill="var(--limb)"/><circle cx="42.5" cy="40" r="1.6" fill="var(--limb)"/></g>
+      <circle cx="15.5" cy="41" r="2.2" fill="var(--cheek)" opacity=".45"/>
+      <circle cx="36.5" cy="41" r="2.2" fill="var(--cheek)" opacity=".45"/>
       <g class="eyes-open"><g class="pupils">
         <ellipse cx="20.5" cy="35" rx="2.3" ry="2.9" fill="var(--ink)"/><ellipse cx="31.5" cy="35" rx="2.3" ry="2.9" fill="var(--ink)"/>
         <circle cx="21.3" cy="34" r=".8" fill="#fff"/><circle cx="32.3" cy="34" r=".8" fill="#fff"/>
@@ -212,14 +227,21 @@
       </g>
       <path class="mouth" d="M23 41 Q26 43.8 29 41" stroke="var(--ink)" stroke-width="1.8" stroke-linecap="round" fill="none"/>
       <ellipse class="mouth-open" cx="26" cy="42" rx="2.8" ry="2.4" fill="var(--ink)"/>
-      <!-- headphones -->
+      <g class="acc acc-bop"><!-- Bop: headphones -->
       <path d="M8.5 35 C8.5 13 43.5 13 43.5 35" stroke="var(--ink)" stroke-width="3.4" fill="none" stroke-linecap="round"/>
       <rect x="4.5" y="29" width="8" height="13" rx="3.5" fill="#3a3840"/>
       <rect x="39.5" y="29" width="8" height="13" rx="3.5" fill="#3a3840"/>
       <rect x="6.5" y="33" width="2" height="5" rx="1" fill="var(--accent)"/>
-      <rect x="43.5" y="33" width="2" height="5" rx="1" fill="var(--accent)"/>
-      <g class="arm armL"><path d="M12 43 Q6 46 4.5 52" stroke="#c9780a" stroke-width="4" stroke-linecap="round" fill="none"/><circle cx="4.5" cy="52" r="2.7" fill="#c9780a"/></g>
-      <g class="arm armR"><path d="M40 43 Q46 46 47.5 52" stroke="#c9780a" stroke-width="4" stroke-linecap="round" fill="none"/><circle cx="47.5" cy="52" r="2.7" fill="#c9780a"/></g>
+      <rect x="43.5" y="33" width="2" height="5" rx="1" fill="var(--accent)"/></g>
+      <g class="acc acc-volt"><!-- Volt: an antenna --><path d="M26 20 L26 11" stroke="var(--limb)" stroke-width="1.6" stroke-linecap="round"/><circle cx="26" cy="10" r="2.4" fill="#ff5ad1"/></g>
+      <g class="acc acc-fern"><!-- Fern: a sprout --><path d="M26 21 Q26 15 27 11" stroke="#3f7f3e" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+        <path d="M26.5 16 Q19 9 15 14 Q20 19 26.5 16 Z" fill="#4caf50"/><path d="M27 13 Q33 5 38 9 Q34 15 27 13 Z" fill="#69c06c"/></g>
+      <g class="acc acc-nova"><!-- Nova: a star hat --><path d="M14 24 Q23 15 28 1 Q31 13 38 24 Z" fill="#43307f"/>
+        <ellipse cx="26" cy="23.5" rx="15" ry="3" fill="#3a2a70"/><path d="M28.5 9 l1 2.3 2.4 .4 -1.8 1.6 .5 2.4 -2.1 -1.2 -2.1 1.2 .5 -2.4 -1.8 -1.6 2.4 -.4z" fill="#ffe08a"/></g>
+      <g class="acc acc-scat"><!-- Scat: a beret and whiskers --><ellipse cx="23" cy="21.5" rx="12" ry="4.5" fill="#b8323a" transform="rotate(-10 23 21.5)"/><circle cx="21" cy="17.5" r="1.3" fill="#b8323a"/>
+        <path d="M8 40 L14 41 M8 43.5 L14 42.5 M44 40 L38 41 M44 43.5 L38 42.5" stroke="var(--ink)" stroke-width=".7" opacity=".5"/></g>
+      <g class="arm armL"><path d="M12 43 Q6 46 4.5 52" stroke="var(--limb)" stroke-width="4" stroke-linecap="round" fill="none"/><circle cx="4.5" cy="52" r="2.7" fill="var(--limb)"/></g>
+      <g class="arm armR"><path d="M40 43 Q46 46 47.5 52" stroke="var(--limb)" stroke-width="4" stroke-linecap="round" fill="none"/><circle cx="47.5" cy="52" r="2.7" fill="var(--limb)"/></g>
     </g></g>
     <!-- the decks: Bop DJs from behind a turntable that spins once a bar -->
     <rect x="5" y="52" width="42" height="10" rx="2.5" fill="#2b2930" stroke="#46434d" stroke-width=".8"/>

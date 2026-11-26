@@ -67,7 +67,8 @@ let settings = { pack: "lofi", volume: 0.8, muted: false, widget: true, widgetPo
   projectStyle: true, projectPacks: {}, hotkeys: true,
   mix: { ...MIX_DEFAULT },
   ownMix: true, ownSeed: null, ownStamp: 0,
-  packCatalog: true };   // the genre menu lists packs you can download (nothing downloads until you press it)   // your own mix: packs rendered from this install's seed (null = not rendered yet)   // style per project: the pack you last picked while a project led, by its folder path
+  packCatalog: true,
+  avatar: "auto" };   // the widget's DJ: "auto" = each pack's own, or one name for every pack   // the genre menu lists packs you can download (nothing downloads until you press it)   // your own mix: packs rendered from this install's seed (null = not rendered yet)   // style per project: the pack you last picked while a project led, by its folder path
 let soundNow = null, voiceList = [], midiPorts = [], audioDevices = [], packBpm = 80, activePack = null, lastChip = "null";
 let engineReady = false, songBusy = false, notice = null, recStream = null, recFile = null, recBytes = 0;   // what the engine can see right now
 
@@ -313,6 +314,7 @@ const FROM_SETTINGS = {
   setMidiBuiltin: (v) => actions.setMidiBuiltin(bool(v)),
   setAudioOut: (id) => { if (id === "" || id === settings.audioOut || audioDevices.some((d) => d.id === id)) actions.setAudioOut(id); },
   setOwnMix: (v) => actions.setOwnMix(bool(v)),
+  setAvatar: (v) => { if (["auto", "bop", "volt", "fern", "nova", "scat", "rue"].includes(v)) { settings.avatar = v; saveSettings(); refreshTray(); } },
   setPackCatalog: (v) => { settings.packCatalog = bool(v); catalog = null; saveSettings(); refreshTray(); },
   rerollMix: () => actions.rerollMix(),
   setMix: (k, v) => actions.setMix(String(k), v),
@@ -376,14 +378,14 @@ function refreshTray() {   // tray + widget views
     project: leadCwd() ? { name: path.basename(leadCwd()), pack: settings.projectPacks[leadCwd()] ?? null } : null, projectStyle: settings.projectStyle,
     mix: settings.mix, mixDefault: MIX_DEFAULT, packCatalog: settings.packCatalog, ownMix: settings.ownMix, ownReady: settings.ownSeed !== null, mixing: mixJob ? { done: mixJob.done, total: mixJob.total } : null,
     hotkeys: settings.hotkeys, hotkeyList: HOTKEYS.map(([keys, label], i) => ({ keys: keysLabel(hotkeysOn[i] ?? C_A + keys[0]), label, taken: settings.hotkeys && !hotkeysOn[i] })), canUp: !!packStep(1), canDown: !!packStep(-1),
-    volume: settings.volume, widget: settings.widget, autoLevel: settings.autoLevel, coach: settings.coach, autoSong: settings.autoSong, mascot: settings.mascot, modelIntensity: settings.modelIntensity, lyrics: settings.lyrics, lyricsClaude: settings.lyricsClaude, vocals: settings.vocals, liveVocals: settings.liveVocals, callResponse: settings.callResponse, voice: settings.voice, voices: voiceList, sound: settings.sound, soundNow, recording: !!recStream, lastSong: settings.lastSong?.title ?? null, flTemplate: fs.existsSync(flTemplate()),
+    volume: settings.volume, widget: settings.widget, autoLevel: settings.autoLevel, coach: settings.coach, autoSong: settings.autoSong, mascot: settings.mascot, avatar: settings.avatar, modelIntensity: settings.modelIntensity, lyrics: settings.lyrics, lyricsClaude: settings.lyricsClaude, vocals: settings.vocals, liveVocals: settings.liveVocals, callResponse: settings.callResponse, voice: settings.voice, voices: voiceList, sound: settings.sound, soundNow, recording: !!recStream, lastSong: settings.lastSong?.title ?? null, flTemplate: fs.existsSync(flTemplate()),
   };
   tray?.refresh(view);
   settingsWin?.webContents.send("settings:state", view);
   const [lo, hi] = levelRange();
   widget?.webContents.send("state", {
     pack: settings.pack, packs: packs().map(({ name, level, bpm }) => ({ name, level, bpm })), downloading: downloading && { name: downloading.name, pct: Math.floor(100 * downloading.got / downloading.size) }, label, sounding: m.active && !settings.muted, vibe: m.vibe, energy: m.energy, duck: m.duck, bpm: packBpm,
-    level: levelOf(settings.pack), lo, hi, canUp: !!packStep(1), canDown: !!packStep(-1), chip: chipNow(), recording: !!recStream, mascot: settings.mascot, lyrics: settings.lyrics, vocals: settings.vocals,
+    level: levelOf(settings.pack), lo, hi, canUp: !!packStep(1), canDown: !!packStep(-1), chip: chipNow(), recording: !!recStream, mascot: settings.mascot, avatar: settings.avatar, lyrics: settings.lyrics, vocals: settings.vocals,
     volume: settings.volume,
   });
 }

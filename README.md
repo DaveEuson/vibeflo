@@ -196,7 +196,8 @@ The soundtrack is the core. Everything else is an extra you can switch off there
 - **Level suggestions:** the harder/softer chip, including frustration detection. Off: prompt text isn't even pattern-matched.
 - **Auto-adjust level** (off): takes those suggestions by itself. Needs level suggestions on.
 - **Make a song after each session:** off, songs are only made when you ask (Songs → Make a song from this session).
-- **Bop in the widget:** off, the widget shows the level meter only.
+- **DJ in the widget:** off, the widget shows the level meter only.
+- **Avatar:** who DJs in the widget. Each pack has its own: Bop (lofi, dnb), Volt the robot (synthwave, bass, techno), Fern the sprout (ambient, botanica), Nova in the star hat (extreme focus, neoclassical), Scat the cat (jazz, house), Rue the fox (boom bap, liquid). Pick one here to keep it for every pack. All of them dance the same moves.
 - **Match the model and effort:** off, every model plays at the same intensity.
 - **Lyrics in session songs** (off): see Songs above.
 - **Claude writes the lyrics** (off): needs lyrics on. Sends the key words to Claude.
