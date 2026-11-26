@@ -105,6 +105,11 @@ function render(s) {
       choose("midiOut", "MIDI output", "Ch 1 Claude · Ch 2 typing · Ch 3–6 band · Ch 7 melody", [["", "Off"], ...ports.map((p) => [p, o.midiPorts.includes(p) ? p : `${p} (not connected)`])], o.midiOut ?? "", (v) => act("setMidiOut", v || null)),
       toggle("midiBuiltin", "Play built-in sounds with MIDI", null, o.midiBuiltin, (v) => act("setMidiBuiltin", v), !!o.midiOut),
       choose("audioOut", "Audio output", null, [["", "System default"], ...devices.map((d) => [d.id, d.name])], o.audioOut ?? "", (v) => act("setAudioOut", v))),
+    // the CC BY sets must be credited wherever credits show (see CREDITS.md)
+    section("Credits",
+      row("Rhodes: jRhodes3d", "Samples are from jRhodes3d by Jeff Learman, CC BY 4.0 · github.com/sfzinstruments/jlearman.jRhodes3d", null),
+      row("Grand piano: Salamander Grand Piano V3", "by Alexander Holm, CC BY 3.0", null),
+      row("Other recordings", "Versilian VCSL and VSCO-2, Virtuosity Drums, Karoryfer Swirly Drums, Sneakybass and Growlybass: all public domain (CC0)", null)),
   );
 }
 

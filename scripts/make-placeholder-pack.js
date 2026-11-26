@@ -46,7 +46,7 @@ function reverb(b, wet, room = 0.84, damp = 0.3) {
   return b;
 }
 // How much room per pack, for its [ambient, keys, resolve] layers (drums and bass stay dry and tight).
-const ROOM = { ambient: [0.5, 0.45, 0.5], "extreme focus": [0.45, 0.4, 0.5], lofi: [0.25, 0.2, 0.3], house: [0.3, 0.3, 0.35], bass: [0.3, 0.25, 0.35], liquid: [0.35, 0.3, 0.4], dnb: [0.25, 0.15, 0.35], jazz: [0.35, 0.3, 0.4] };
+const ROOM = { ambient: [0.5, 0.45, 0.5], "extreme focus": [0.45, 0.4, 0.5], lofi: [0.25, 0.2, 0.3], house: [0.3, 0.3, 0.35], bass: [0.3, 0.25, 0.35], liquid: [0.35, 0.3, 0.4], dnb: [0.25, 0.15, 0.35], jazz: [0.35, 0.3, 0.4], neoclassical: [0.5, 0.4, 0.5], synthwave: [0.4, 0.25, 0.4], "boom bap": [0.25, 0.2, 0.3], techno: [0.35, 0.2, 0.4], botanica: [0.45, 0.35, 0.45] };
 
 // Tape wow: a slowly wobbling delay line, so the pitch drifts ~7 cents like a worn cassette.
 function wow(b, rate = 0.55, depth = 0.0012) {
@@ -104,6 +104,32 @@ const fold = (m, top) => { while (m > top) m -= 12; return m; };   // keep the k
 const piano = (m, dur, vel = 1) => S.note("piano", m + TR, dur, vel, 0.3);
 const vibes = (m, dur, vel = 1) => S.note("vibes", m + TR, dur, vel, 0.4);
 const kalimba = (m, vel = 1) => S.note("kalimba", fold(m + TR, 80), 3, vel, 0.2);
+// VCSL's pipe organ (bass music's stabs) and orchestral bass drum (under the house, bass and liquid kicks)
+const organStab = (m, dur, vel = 1) => { const f = S.note("organ", m + TR, dur, vel, 0.15); return (t) => f(t) * Math.min(1, t / 0.03); };   // the same organ, cut short
+const BD = (v) => (v > 0.75 ? /v7/ : v > 0.5 ? /v5/ : v > 0.3 ? /v3/ : /v2/);   // the take recorded nearest that strength
+// kickK: the recorded bass drum, re-tuned (ratio) and trimmed (dur), with a synth layer (syn: [f0, f1, decay, gain]) for the weight a style wants
+function kickK(vel, { ratio = 1, dur = 0.3, real = 1, syn = null } = {}) {
+  const r = S.hit("bassdrum", BD(vel), vel, dur, ratio), y = syn ? kick(syn[0], syn[1], syn[2], vel) : null, g = syn ? syn[3] : 0;
+  const fn = (t) => real * r(t) + (y ? g * y(t) : 0);
+  fn.kick = vel;
+  return fn;
+}
+// ---- the better sets (see CREDITS.md): jRhodes3d Rhodes, Salamander grand, Karoryfer upright and electric basses,
+// VSCO-2 strings, the Virtuosity kit (two mic sounds, "lofi" and "mid") and Swirly Drums brushes. Velocity picks the
+// take recorded nearest that strength. ----
+const layerOf = (vel, n) => Math.max(1, Math.min(n, Math.round(1 + vel * (n - 1))));
+const rhodes = (m, dur, vel = 1) => S.note("rhodes", m + TR, dur, vel, 0.25, new RegExp(`_v${layerOf(vel, 5)}\\.`));
+const grand = (m, dur, vel = 1) => S.note("grand", m + TR, dur, vel, 0.3);
+const dbass = (m, dur, vel = 1) => S.note("upright", m + TR, dur, vel, 0.06);
+const ebass = (m, dur, vel = 1) => S.note("ebass", m + TR, dur, vel, 0.05);
+const strings = (m, dur, vel = 1) => { const f = S.note(m + TR >= 55 ? "violins" : "cellos", m + TR, dur, vel, 1.2); return (t) => f(t) * Math.min(1, t / 0.6); };
+const kitKick = (mic, vel = 1) => { const f = S.hit("kit", new RegExp(`^${mic}_kick_snoff_vl${layerOf(vel, 4)}_`), vel, 0.6); f.kick = vel; return f; };
+const kitSnare = (mic, vel = 1) => S.hit("kit", new RegExp(`^${mic}_snare_center_vl${23 + layerOf(vel, 13)}\\.`), vel, 0.6);
+const kitHat = (mic, vel = 1, open = false) => S.hit("kit", new RegExp(`^${mic}_hh_${open ? "open" : "closed"}_vl${layerOf(vel, 4)}_`), vel, open ? 1 : 0.25);
+const brushStir = (vel, dur) => S.hit("brushes", /^stir_dl/, vel, dur);
+const brushSnare = (vel) => S.hit("brushes", new RegExp(`^snare_hit_vl${layerOf(vel, 12)}_`), vel, 0.6);
+const brushRide = (vel) => S.hit("brushes", new RegExp(`^ride_vl${layerOf(vel, 15)}_`), vel, 1.6, 1 + 0.01 * rnd());
+const brushHat = (vel) => S.hit("brushes", new RegExp(`^hh_tight_vl${layerOf(vel, 15)}_`), vel, 0.2);
 
 function crackle(L) {   // vinyl: faint hiss + sparse clicks
   const b = L.buf();
@@ -164,30 +190,28 @@ function lofiSection(CH, v) {
 
   const ambient = mixInto(ambientPad(L, CH, 2200, v), crackle(L), 1);
 
-  // Lofi piano: felt and tape, not a bright upright. Softened hammer, each note its own strength and a hair late,
-  // darkly filtered, then a slow tape wow.
+  // Lofi keys: a Rhodes, strummed a hair late, each note its own strength, softly filtered, with tremolo and tape wow.
   let keys = L.buf();
-  const felt = (m, dur, vel) => soften(piano(m, dur, vel * (0.8 + 0.3 * (rnd() + 1) / 2)), 0.012);
   for (let bar = 0; bar < 8; bar++) {
     const c = CH[bar >> 1], t0 = bar * 4 * B;
     LOFI_COMP[v].forEach((s, n) => {
       const notes = n ? c.slice(2) : c.slice(1), vel = n ? 0.35 : 0.6, dur = n ? 2 * B : 4 * B;
       if (n && bar % 2 === 0 && v % 2) return;   // some sections comp lighter on even bars
-      notes.forEach((m, k) => L.voice(keys, t0 + step(s) + k * 0.018 + 0.006 * (rnd() + 1), dur, felt(m, dur, vel)));   // strummed
+      notes.forEach((m, k) => L.voice(keys, t0 + step(s) + k * 0.018 + 0.006 * (rnd() + 1), dur, rhodes(m, dur, vel * 1.1)));   // strummed, on Rhodes
     });
-    if (v === 2 && bar % 2) c.slice(1).forEach((m, k) => L.voice(keys, t0 + step(8 + 2 * k), B, felt(m + 12, B, 0.18)));   // high arpeggio
+    if (v === 2 && bar % 2) c.slice(1).forEach((m, k) => L.voice(keys, t0 + step(8 + 2 * k), B, rhodes(m + 12, B, 0.25)));   // high arpeggio
   }
-  keys = wow(lowpass(lowpass(keys, 2200), 2800));
+  keys = tremolo(wow(lowpass(lowpass(keys, 3400), 4200)), 4.5, 0.2);
 
   const beat = L.buf();
   for (let bar = 0; bar < 8; bar++) {
     const t0 = bar * 4 * B, root = hz(CH[bar >> 1][0]);
-    for (const s of LOFI_KICKS[v][(bar + ALT) % 2]) L.voice(beat, t0 + step(s), 0.5, kick(110, 48, 0.17));
-    for (const s of [4, 12]) L.voice(beat, t0 + step(s), 0.5, snareS(0.7));
-    if (v % 2 && bar % 2) L.voice(beat, t0 + step(15), 0.5, snareS(0.25));   // ghost note
-    for (let s = 0; s < 16; s += v === 3 ? 1 : 2) L.voice(beat, t0 + step(s), 0.2, hat(s % 4 ? 0.45 : 0.8));
-    L.voice(beat, t0, 1.5 * B, subBass(root, 1.5 * B));
-    L.voice(beat, t0 + step(10), B, subBass(root, B));
+    for (const s of LOFI_KICKS[v][(bar + ALT) % 2]) L.voice(beat, t0 + step(s), 0.6, kitKick("lofi", 1));
+    for (const s of [4, 12]) L.voice(beat, t0 + step(s), 0.6, kitSnare("lofi", 0.75));
+    if (v % 2 && bar % 2) L.voice(beat, t0 + step(15), 0.5, kitSnare("lofi", 0.25));   // ghost note
+    for (let s = 0; s < 16; s += v === 3 ? 1 : 2) L.voice(beat, t0 + step(s), 0.25, kitHat("lofi", s % 4 ? 0.45 : 0.8));
+    L.voice(beat, t0, 1.5 * B, dbass(CH[bar >> 1][0], 1.5 * B, 1));   // upright bass
+    L.voice(beat, t0 + step(10), B, dbass(CH[bar >> 1][0], B, 0.8));
   }
   lowpass(beat, 7000);
 
@@ -202,11 +226,6 @@ const HOUSE_SECTIONS = [
 const HOUSE_STABS = [[[2, 7, 10, 14], [3, 6, 10]], [[3, 6, 11, 14], [2, 10]], [[2, 6, 10, 14], [2, 6, 10, 14]], [[0, 7, 10], [3, 7, 11, 14]]];
 const HOUSE_BASS = [[2, 6, 10, 14], [3, 6, 11, 14], [2, 5, 10, 13], [2, 6, 7, 10, 14]];
 
-// Deep house organ: drawbar sines (no saw edge, which is what made it read as synthwave), a quick bloom then a
-// lower sustain, cut short so it lands as a stab.
-const organ = (f, dur, vel = 1) => (t) =>
-  vel * (Math.sin(TAU * f * t) + 0.55 * Math.sin(2 * TAU * f * t) + 0.3 * Math.sin(3 * TAU * f * t) + 0.18 * Math.sin(4 * TAU * f * t))
-  * Math.min(1, t / 0.004) * (0.55 + 0.45 * Math.exp(-t / 0.06)) * fade(t, dur, 0.04);
 // Round, plucked bass: sine plus a little 2nd and 3rd harmonic.
 const houseBass = (f, dur) => (t) =>
   Math.min(1, t / 0.004) * Math.exp(-t / 0.25) * fade(t, dur, 0.03) * (Math.sin(TAU * f * t) + 0.35 * Math.sin(2 * TAU * f * t) + 0.12 * Math.sin(3 * TAU * f * t));
@@ -216,23 +235,23 @@ function houseSection(CH, v) {
 
   const ambient = ambientPad(L, CH, 1500, v);   // dark bed under the stabs, not a bright lead pad
 
-  // Keys, deep house style: short swung organ chord stabs, syncopated, the second of each pair softer.
+  // Keys, piano house style: short swung grand piano chord stabs, syncopated, the second of each pair softer.
   const keys = L.buf();
   for (let bar = 0; bar < 8; bar++) {
     const c = CH[bar >> 1], t0 = bar * 4 * B;
-    HOUSE_STABS[v][(bar + ALT) % 2].forEach((s, n) => { for (const m of c.slice(1)) L.voice(keys, t0 + step(s), 0.3, organ(hz(m), 0.2, n % 2 ? 0.45 : 0.65)); });
+    HOUSE_STABS[v][(bar + ALT) % 2].forEach((s, n) => { for (const m of c.slice(1)) L.voice(keys, t0 + step(s), 0.3, grand(m, 0.3, n % 2 ? 0.45 : 0.65)); });
   }
-  lowpass(lowpass(keys, 2400), 3200);
+  lowpass(lowpass(keys, 3600), 5000);
 
   const beat = L.buf(), bass = L.buf();
   for (let bar = 0; bar < 8; bar++) {
     const t0 = bar * 4 * B, root = hz(CH[bar >> 1][0]);
-    for (const s of [0, 4, 8, 12]) L.voice(beat, t0 + step(s), 0.5, kick(150, 50, 0.22));
+    for (const s of [0, 4, 8, 12]) L.voice(beat, t0 + step(s), 0.5, kickK(1, { ratio: 1.45, dur: 0.22, syn: [150, 50, 0.22, 0.8] }));   // house: punch on top of a round synth body
     for (const s of [4, 12]) L.voice(beat, t0 + step(s), 0.45, clapS(0.6));
     for (const s of [2, 6, 10, 14]) L.voice(beat, t0 + step(s), v === 1 ? 0.5 : 0.25, hat(0.7, v === 1));
     for (let s = 1; s < 16; s += v === 2 ? 1 : 2) L.voice(beat, t0 + step(s), 0.2, shake(0.3));
     if (v === 3 && bar % 4 === 3) L.voice(beat, t0 + step(15), 0.45, clapS(0.35));
-    HOUSE_BASS[v].forEach((s, n) => L.voice(bass, t0 + step(s), B / 2, houseBass(root * (n === 3 && bar % 2 ? 2 : 1), B / 2)));
+    HOUSE_BASS[v].forEach((s, n) => L.voice(bass, t0 + step(s), B / 2, ebass(CH[bar >> 1][0] + (n === 3 && bar % 2 ? 12 : 0), B / 2, 0.9)));
   }
   mixInto(beat, bass, 1.4);
 
@@ -248,26 +267,6 @@ const JAZZ_SECTIONS = [
 // comping hits per bar, in swung 8ths (0..7): Charleston and its cousins
 const JAZZ_COMP = [[0, 3], [1, 4], [0, 3, 6], [3, 7]];
 
-// Upright bass: a plucked string (Karplus-Strong). The string's shape when a finger pulls it (a triangle, peaked a
-// fifth of the way along, a little rough) rings round a delay line one period long, losing its highs each time
-// round, so it thumps then mellows like a finger on gut. (Plain noise as the pluck leaves the note itself weak.)
-const upright = (f, dur, vel = 1) => {
-  const N = Math.max(2, Math.round(SR / f)), ring = new Float32Array(N); let i = 0;
-  for (let k = 0; k < N; k++) { const x = k / N; ring[k] = (x < 0.2 ? x / 0.2 : (1 - x) / 0.8) - 0.5 + 0.08 * rnd(); }
-  return (t) => {
-    const out = ring[i]; ring[i] = 0.4985 * (ring[i] + ring[(i + 1) % N]); i = (i + 1) % N;
-    return vel * out * fade(t, dur, 0.05);
-  };
-};
-// Ride cymbal: a wash of inharmonic metal partials and a short stick tick. A stick never lands in the same spot
-// twice, so every hit gets its own partials (pitch, strength), decay and tick; the same hit over and over is what
-// made the first version grate.
-const RIDE_PARTS = [2210, 2870, 3140, 3720, 4270, 4810, 5385, 6020, 6630, 7910];
-const ride = (vel) => {
-  const parts = RIDE_PARTS.map((f) => [f * (1 + 0.015 * rnd()), 0.6 + 0.4 * rnd(), (rnd() + 1) * Math.PI]);
-  const decay = 0.75 + 0.3 * rnd(), tick = 0.12 + 0.08 * rnd();
-  return (t) => { let s = 0; for (const [f, a, p] of parts) s += a * Math.sin(TAU * f * t + p); return vel * (0.05 * s * Math.exp(-t / decay) + tick * rnd() * Math.exp(-t / 0.005)); };
-};
 // ride patterns per bar, in swung 8ths: the classic ding ding-a ding ding-a, and the ways a drummer bends it
 const RIDE_BARS = [[0, 2, 3, 4, 6, 7], [0, 2, 4, 6, 7], [0, 2, 3, 4, 6], [0, 2, 4, 5, 6], [0, 1, 2, 4, 6, 7]];
 const chick = (vel) => S.hit("hihat", /Close_/, vel, 0.15);   // the foot-pedal close, not a stick hit
@@ -294,7 +293,7 @@ function jazzSection(CH, v) {
     const c = CH[bar >> 1], t0 = bar * 4 * B;
     JAZZ_COMP[(v + bar) % 4].forEach((e, n) => c.slice(1).forEach((m, k) =>
       L.voice(keys, t0 + e8(e) + k * 0.01 + 0.005 * (rnd() + 1), 1.5 * B, soften(vibes(m, 1.5 * B, (n ? 0.38 : 0.5) * (0.85 + 0.15 * rnd())), 0.008))));
-    if (bar % 2 === 0 && v % 2) c.slice(1, 3).forEach((m, k) => L.voice(keys, t0 + k * 0.02, 3 * B, soften(piano(m - 12, 3 * B, 0.25), 0.015)));
+    if (bar % 2 === 0 && v % 2) c.slice(1, 3).forEach((m, k) => L.voice(keys, t0 + k * 0.02, 3 * B, grand(m - 12, 3 * B, 0.3)));
   }
   tremolo(lowpass(keys, 3600), 5.5, 0.25);
 
@@ -303,14 +302,14 @@ function jazzSection(CH, v) {
   const beat = L.buf(), bass = L.buf(), cym = L.buf(), onRide = v % 2 === 0;
   for (let bar = 0; bar < 8; bar++) {
     const t0 = bar * 4 * B;
-    if (onRide) for (const e of RIDE_BARS[Math.floor((rnd() + 1) * 2.5) % RIDE_BARS.length]) L.voice(cym, t0 + e8(e) + 0.004 * (rnd() + 1), 1.6, ride((e % 2 ? 0.4 : e % 4 === 2 ? 0.8 : 0.6) * (0.8 + 0.2 * rnd())));
+    if (onRide) for (const e of RIDE_BARS[Math.floor((rnd() + 1) * 2.5) % RIDE_BARS.length]) L.voice(cym, t0 + e8(e) + 0.004 * (rnd() + 1), 1.6, brushRide((e % 2 ? 0.4 : e % 4 === 2 ? 0.8 : 0.6) * (0.8 + 0.2 * rnd())));
     for (const e of [2, 6]) {   // on 2 and 4: the hat closed by the foot (soft, dark, never quite the same) and a brush tap
-      L.voice(cym, t0 + e8(e) + 0.006 * (rnd() + 1), 0.15, chick(0.16 * (0.75 + 0.25 * rnd())));
-      L.voice(beat, t0 + e8(e), 0.4, snareS(onRide ? 0.14 : 0.2));
+      L.voice(cym, t0 + e8(e) + 0.006 * (rnd() + 1), 0.2, brushHat(0.3 * (0.75 + 0.25 * rnd())));
+      L.voice(beat, t0 + e8(e), 0.5, brushSnare(onRide ? 0.3 : 0.4));
     }
-    for (let q = 0; q < 4; q++) { L.voice(beat, t0 + q * B, B, brush(B, onRide ? 0.03 : 0.05)); L.voice(beat, t0 + q * B, 0.3, kick(90, 45, 0.12, 0.22)); }   // sweeps, feathered kick
-    if (v >= 2 && bar % 4 === 3) L.voice(beat, t0 + e8(7), 0.4, snareS(0.3));   // a comp on the snare into the next phrase
-    for (let q = 0; q < 4; q++) L.voice(bass, t0 + q * B + 0.004 * (rnd() + 1), B * 1.05, upright(hz(walk(CH, bar, q)), B * 1.05, q ? 0.8 : 1));
+    for (let q = 0; q < 4; q++) { if (q % 2 === 0) L.voice(beat, t0 + q * B, 2 * B, brushStir(onRide ? 0.35 : 0.6, 2 * B)); L.voice(beat, t0 + q * B, 0.5, kitKick("mid", 0.2)); }   // sweeps, feathered kick
+    if (v >= 2 && bar % 4 === 3) L.voice(beat, t0 + e8(7), 0.5, brushSnare(0.5));   // a comp on the snare into the next phrase
+    for (let q = 0; q < 4; q++) L.voice(bass, t0 + q * B + 0.004 * (rnd() + 1), B * 1.05, dbass(walk(CH, bar, q), B * 1.05, q ? 0.8 : 1));
   }
   mixInto(beat, lowpass(bass, 1100), 1.3);   // the walking bass carries the groove
   mixInto(beat, lowpass(lowpass(cym, 5000), 6500), 0.8);   // ride and hat sit back, darker
@@ -332,15 +331,18 @@ function wind(L, v) {   // slow swelling filtered noise
 function ambientSection(CH, v) {
   const L = loop(70, 8), B = L.beat;
   const ambient = mixInto(ambientPad(L, CH, 1500, v), wind(L, v), 1);
+  const organ = L.buf(), seg = (L.bars * 4 / CH.length) * B;   // the real bed: strings, violins over cellos
+  CH.forEach((c, i) => c.slice(0, 4).forEach((m) => L.voice(organ, i * seg, seg + 3, strings(m, seg + 3, 0.6))));
+  mixInto(ambient, organ, 0.9 * rms(ambient.subarray(0, L.len)) / rms(organ.subarray(0, L.len)));
 
-  const keys = L.buf();   // sparse melody: a random walk over the pentatonic, an octave down
+  const keys = L.buf();   // sparse melody, on a soft Rhodes: a random walk over the pentatonic, an octave down
   let deg = 2 + v;
   for (let beat = v % 2; beat < 32; beat += pick([3, 2, 4, 3, 5], beat + v)) {
     deg = Math.max(0, Math.min(9, deg + pick([-2, -1, 1, 2, -1, 1], beat * 7 + v)));
     const m = PENT[deg % 5] - 12 + (deg >= 5 ? 12 : 0);
-    L.voice(keys, beat * B, 3 * B, vibes(m, 3 * B, 0.35 + 0.15 * ((beat + v) % 2)));
+    L.voice(keys, beat * B, 3 * B, rhodes(m, 3 * B, 0.3 + 0.15 * ((beat + v) % 2)));
   }
-  lowpass(keys, 3000);
+  lowpass(keys, 4000);
 
   const beat = L.buf();   // "pulse": a long soft sub on each chord root and a faint shaker
   CH.forEach((c, i) => L.voice(beat, i * 8 * B, 8 * B, subBass(hz(c[0]), 8 * B)));
@@ -367,6 +369,10 @@ function brownNoise(L) {   // equal-power fades over the tail, so one section's 
 function focusSection(CH, v) {
   const L = loop(60, 8), B = L.beat;
   const ambient = ambientPad(L, CH, 600, v, false);   // the drone: low and dark, under the noise
+  const organ = L.buf(), seg = (L.bars * 4 / CH.length) * B;   // low cellos hold the drone, root and fifth
+  CH.forEach((c, i) => [c[0], c[0] + 7].forEach((m) => L.voice(organ, i * seg, seg + 3, strings(m, seg + 3, 0.6))));
+  lowpass(organ, 700);
+  mixInto(ambient, organ, 1.6 * rms(ambient.subarray(0, L.len)) / rms(organ.subarray(0, L.len)));
   const noise = brownNoise(L);
   mixInto(ambient, noise, 1.1 * rms(ambient.subarray(0, L.len)) / rms(noise));
 
@@ -410,7 +416,7 @@ function bassSection(CH, v) {
   const keys = L.buf();
   for (let bar = 0; bar < 8; bar++) {
     const c = CH[bar >> 1], t0 = bar * 4 * B;
-    for (const s of bar % 2 ? [6, 14] : [14]) for (const m of c.slice(1)) L.voice(keys, t0 + step(s), 0.25, sawish(hz(m), 0.25, 0.08, 7));
+    for (const s of bar % 2 ? [6, 14] : [14]) for (const m of c.slice(1)) L.voice(keys, t0 + step(s), 0.25, organStab(m, 0.25, 0.65));
     if (v >= 2 && bar % 4 === 3) c.slice(1).forEach((m, k) => L.voice(keys, t0 + step(8 + 2 * k), B / 2, kalimba(m + 12, 0.4)));
   }
   lowpass(keys, 2200);
@@ -418,9 +424,9 @@ function bassSection(CH, v) {
   const beat = L.buf(), bass = L.buf();
   for (let bar = 0; bar < 8; bar++) {
     const t0 = bar * 4 * B;
-    for (const s of BASS_KICKS[v][(bar + ALT) % 2]) L.voice(beat, t0 + step(s), 0.5, kick(160, 45, 0.25));
-    L.voice(beat, t0 + step(8), 0.5, snareS(1));
-    L.voice(beat, t0 + step(8), 0.45, clapS(0.5));
+    for (const s of BASS_KICKS[v][(bar + ALT) % 2]) L.voice(beat, t0 + step(s), 0.6, kickK(1, { ratio: 0.9, dur: 0.45, real: 0.6, syn: [160, 45, 0.25, 1] }));   // bass: a long, heavy sub under a drum thump
+    L.voice(beat, t0 + step(8), 0.6, kitSnare("mid", 1));
+    L.voice(beat, t0 + step(8), 0.45, clapS(0.4));
     for (let s = 0; s < 16; s += 2) L.voice(beat, t0 + step(s), 0.2, hat(s % 4 ? 0.4 : 0.6));
     if (bar % 4 === 3) for (let k = 0; k < 6; k++) L.voice(beat, t0 + step(12) + k * B / 6, 0.12, hat(0.4));   // triplet hat roll
   }
@@ -493,18 +499,18 @@ function liquidSection(CH, v) {
   const keys = L.buf();
   for (let bar = 0; bar < 16; bar += 2) {
     const c = CH[bar >> 2], t0 = bar * 4 * B, low = (m) => (m > 62 ? m - 12 : m);
-    c.slice(1).forEach((m, k) => L.voice(keys, t0 + k * 0.03 + 0.008 * rnd(), 8 * B, soften(vibes(low(m), 8 * B, 0.45 + 0.08 * rnd()))));
-    if (v % 2) c.slice(2, 4).forEach((m, k) => L.voice(keys, t0 + step(22 + k * 3), 2 * B, soften(vibes(low(m) - 12, 2 * B, 0.22))));
+    c.slice(1).forEach((m, k) => L.voice(keys, t0 + k * 0.03 + 0.008 * rnd(), 8 * B, rhodes(low(m), 8 * B, 0.5 + 0.08 * rnd())));
+    if (v % 2) c.slice(2, 4).forEach((m, k) => L.voice(keys, t0 + step(22 + k * 3), 2 * B, rhodes(low(m) - 12, 2 * B, 0.3)));
   }
-  tremolo(lowpass(lowpass(keys, 1900), 2400), 4.2, 0.35);
+  tremolo(lowpass(lowpass(keys, 2800), 3600), 4.2, 0.3);
 
   const beat = L.buf();
   const [K, Sn, G] = DNB_BEATS[v];
   for (let bar = 0; bar < 16; bar++) {
     const t0 = bar * 4 * B;
-    for (const s of K) L.voice(beat, t0 + step(s), 0.35, kick(170, 50, 0.16));
-    for (const s of Sn) L.voice(beat, t0 + step(s), 0.5, snareS(s === 15 ? 0.5 : 1));
-    for (const s of G) L.voice(beat, t0 + step(s), 0.4, snareS(0.28));
+    for (const s of K) L.voice(beat, t0 + step(s), 0.35, kickK(1, { ratio: 1.4, dur: 0.16, syn: [170, 50, 0.16, 0.5] }));   // liquid: short and tight
+    for (const s of Sn) L.voice(beat, t0 + step(s), 0.5, kitSnare("mid", s === 15 ? 0.5 : 1));
+    for (const s of G) L.voice(beat, t0 + step(s), 0.4, kitSnare("mid", 0.25));
     for (let s = 0; s < 16; s += 2) L.voice(beat, t0 + step(s), 0.15, hat(s % 4 ? 0.45 : 0.3));
     for (let s = 1; s < 16; s += 2) L.voice(beat, t0 + step(s), 0.1, hat(v >= 2 ? 0.22 : 0.12));   // rolling 16ths underneath
   }
@@ -607,9 +613,159 @@ function makeFills(bpm, f) {
     const at = f.triplet ? (k) => k * B / 3 : (s) => s * B / 4 + (s % 2 ? (f.swing ?? 0) * B / 4 : 0);
     for (const [s, drum, v] of hits) L.voice(b, at(s) + 0.003 * (rnd() + 1), 0.5,
       drum === "sn" ? snareAt(v * f.vel) : drum === "kick" ? kick(90, 45, 0.15, v * f.vel) : tom(TOMS[drum], v * f.vel));
-    if (f.crash) L.voice(b, 4 * B, 2.8, f.triplet ? ride(f.crash) : crash(f.crash));   // jazz crashes the ride
+    if (f.crash) L.voice(b, 4 * B, 2.8, f.triplet ? brushRide(f.crash) : crash(f.crash));   // jazz crashes the ride
     return lowpass(b, 9000);
   });
+}
+
+// ---- more genres: neoclassical, synthwave, boom bap, techno, botanica (off the harder/softer dial: pick them from the widget's genre menu) ----
+// echo: a feedback delay (dub stabs, synth arps). The repeats are darkened a little each time.
+function echo(b, time, fb = 0.4, fc = 3000) {
+  const d = Math.round(time * SR), out = new Float32Array(b.length), a = 1 - Math.exp(-TAU * fc / SR); let lp = 0;
+  for (let i = 0; i < b.length; i++) { lp += a * ((i >= d ? out[i - d] : 0) - lp); out[i] = b[i] + lp * fb; }
+  b.set(out);
+  return b;
+}
+const humanize = () => 0.006 * (rnd() + 1);
+const feltPiano = (m, dur, vel) => soften(grand(m, dur, vel * (0.8 + 0.3 * (rnd() + 1) / 2)), 0.012);
+
+// neoclassical: 66 BPM, solo piano. A rolling arpeggio, a slow melody over it, strings underneath, a low pulse when building.
+const NEO_SECTIONS = [
+  [C.Dm7, C.Bbmaj7, C.Gm7, C.A7sus4], [C.Bbmaj7, C.Fmaj7, C.Gm7, C.Dm7],
+  [C.Gm7, C.Dm7, C.Bbmaj7, C.Am7], [C.Dm7, C.Am7, C.Bbmaj7, C.Fmaj7],
+];
+const NEO_ARP = [[0, 2, 3, 2, 4, 2, 3, 2], [0, 3, 2, 4, 2, 3, 1, 2], [0, 2, 4, 3, 2, 4, 3, 2], [0, 1, 2, 3, 4, 3, 2, 1]];
+function neoSection(CH, v) {
+  const L = loop(66, 8), B = L.beat;
+  const ambient = ambientPad(L, CH, 1800, v, false);   // a slow, dark bed, with real strings over it
+  const bed = L.buf(), seg = 2 * 4 * B;
+  CH.forEach((c, i) => c.slice(0, 4).forEach((m) => L.voice(bed, i * seg, seg + 3, strings(m, seg + 3, 0.6))));
+  mixInto(ambient, bed, 1.2 * rms(ambient.subarray(0, L.len)) / rms(bed.subarray(0, L.len)));
+  const keys = L.buf();
+  for (let bar = 0; bar < 8; bar++) {
+    const c = CH[bar >> 1], t0 = bar * 4 * B, pat = NEO_ARP[(v + (bar >= 4 ? ALT : 0) + (bar % 2 && v > 1 ? 1 : 0)) % 4];
+    pat.forEach((idx, k) => L.voice(keys, t0 + k * B / 2 + humanize(), 2.2 * B, feltPiano(c[idx], 2.2 * B, (k % 4 ? 0.34 : 0.5) * (0.85 + 0.15 * rnd()))));
+    if (bar % 2 === (v % 2)) L.voice(keys, t0 + pick([0, 1, 2], bar + v) * B, 4 * B, feltPiano(PENT[(bar * 3 + v) % 5] + (bar % 4 === 3 ? 12 : 0), 4 * B, 0.5));   // the melody, every other bar
+  }
+  lowpass(keys, 4800);
+  const beat = L.buf();   // a low pulse: root, fifth, root, fifth
+  for (let bar = 0; bar < 8; bar++) { const c = CH[bar >> 1], t0 = bar * 4 * B; for (let q = 0; q < 4; q++) L.voice(beat, t0 + q * B, 2 * B, feltPiano(c[0] + (q % 2 ? 7 : 0), 2 * B, q % 2 ? 0.22 : 0.34)); }
+  lowpass(beat, 1500);
+  const res = resolveLayer(L, CH, v, true);   // the chords land again, with a rising piano arpeggio
+  CH.forEach((c, i) => c.slice(1).forEach((m, k) => L.voice(res, i * seg + k * B / 2, 3, feltPiano(m + 12, 3, 0.36))));
+  return { ambient, keys, beat, resolve: res };
+}
+
+// synthwave: 100 BPM. Saw pad, an echoing 16th arpeggio, a driving 8th bass, gated snare and clap.
+const SYNTH_SECTIONS = [[DK.Dm, DK.Bb, DK.F, DK.C5], [DK.Gm, DK.Eb, DK.Bb, DK.A5], [DK.Dm, DK.F, DK.Gm, DK.A5], [DK.Bb, DK.F, DK.Gm, DK.Dm]];
+const SYNTH_ARP = [[0, 1, 2, 3, 2, 1, 3, 2, 0, 1, 2, 3, 2, 1, 3, 2], [3, 2, 1, 0, 1, 2, 0, 1, 3, 2, 1, 0, 1, 2, 0, 1], [0, 2, 1, 3, 0, 2, 1, 3, 0, 2, 1, 3, 2, 3, 1, 2], [0, 1, 2, 1, 3, 2, 1, 2, 0, 1, 2, 1, 3, 2, 3, 2]];
+const gate = (vel, len = 0.17) => { let lp = 0; return (t) => { const n = rnd(); lp += 0.5 * (n - lp); return vel * (n - lp) * (t < len ? 1 : 0) * Math.min(1, t / 0.002) * Math.exp(-t / 0.2); }; };   // gated-reverb snare tail
+function synthwaveSection(CH, v) {
+  const L = loop(100, 8), B = L.beat, st = (s) => s * B / 4;
+  const ambient = ambientPad(L, CH, 2800, v, false);
+  const keys = L.buf();
+  for (let bar = 0; bar < 8; bar++) {
+    const c = CH[bar >> 1], t0 = bar * 4 * B, pat = SYNTH_ARP[(v + ALT * (bar % 2)) % 4];
+    pat.forEach((idx, s) => { const f = sawish(hz(c[1 + idx] + 12), 0.5, 0.16, 12), g = s % 4 ? 0.7 : 1; L.voice(keys, t0 + st(s), 0.5, (t) => g * f(t)); });
+  }
+  lowpass(keys, 4500); echo(keys, B * 0.75, 0.42, 2800);
+  const beat = L.buf(), bass = L.buf();
+  for (let bar = 0; bar < 8; bar++) {
+    const c = CH[bar >> 1], t0 = bar * 4 * B, root = hz(c[0]);
+    for (const q of [0, 2]) L.voice(beat, t0 + q * B, 0.5, kick(110, 48, 0.2, 0.95));
+    if (bar % 2) L.voice(beat, t0 + st(14), 0.5, kick(110, 48, 0.2, 0.7));   // a pickup into the next bar
+    for (const q of [1, 3]) { L.voice(beat, t0 + q * B, 0.5, snareS(0.9)); L.voice(beat, t0 + q * B, 0.5, clapS(0.5)); L.voice(beat, t0 + q * B, 0.3, gate(0.5)); }
+    for (const s of v >= 2 ? [0, 2, 4, 6, 8, 10, 12, 14] : [2, 6, 10, 14]) L.voice(beat, t0 + st(s), 0.2, hat(s % 4 ? 0.6 : 0.4));
+    for (let e = 0; e < 8; e++) L.voice(bass, t0 + e * B / 2, B / 2, sawish(root * (e % 4 === 3 ? 2 : 1), B / 2, 0.22, 6));
+  }
+  mixInto(beat, lowpass(bass, 650), 1.1); lowpass(beat, 9000);
+  return { ambient, keys, beat, resolve: resolveLayer(L, CH, v, true) };
+}
+
+// boom bap: 88 BPM, swung. A dusty piano chop, hard kick and snare, a round bass, vinyl crackle.
+const BAP_SECTIONS = [[C.Dm7, C.Dm7, C.Gm7, C.A7sus4], [C.Gm7, C.Gm7, C.Fmaj7, C.Am7], [C.Dm7, C.Bbmaj7, C.Dm7, C.C9], [C.Am7, C.Dm7, C.Gm7, C.Gm7]];
+const BAP_KICKS = [[[0, 6, 10], [0, 7, 10, 14]], [[0, 10, 11], [0, 6, 10]], [[0, 3, 10], [0, 6, 8, 11]], [[0, 7, 10], [0, 4, 10, 15]]];
+const BAP_KEYS = [[0, 7], [0, 5, 10], [0, 6, 8], [0, 3, 10]];
+function boomBapSection(CH, v) {
+  const L = loop(88, 8), B = L.beat, st = (s) => s * B / 4 + (s % 2 ? 0.2 * B / 4 : 0);
+  const ambient = mixInto(ambientPad(L, CH, 1800, v, false), crackle(L), 1);
+  let keys = L.buf();
+  for (let bar = 0; bar < 8; bar++) {
+    const c = CH[bar >> 1], t0 = bar * 4 * B;   // the same chop every bar: a looped sample
+    BAP_KEYS[v].forEach((s, n) => c.slice(n ? 2 : 1).forEach((m, k) => L.voice(keys, t0 + st(s) + k * 0.015 + humanize(), 1.6 * B, feltPiano(m, 1.6 * B, n ? 0.38 : 0.55))));
+  }
+  keys = wow(lowpass(lowpass(keys, 2400), 3000));
+  const beat = L.buf(), bass = L.buf();
+  for (let bar = 0; bar < 8; bar++) {
+    const t0 = bar * 4 * B, root = hz(CH[bar >> 1][0]);
+    for (const s of BAP_KICKS[v][(bar + ALT) % 2]) { L.voice(beat, t0 + st(s), 0.6, kitKick("lofi", 1)); L.voice(bass, t0 + st(s), B, dbass(CH[bar >> 1][0], B, 1)); }
+    for (const s of [4, 12]) { L.voice(beat, t0 + st(s), 0.6, kitSnare("lofi", 1)); L.voice(beat, t0 + st(s), 0.4, clapS(0.2)); }
+    if (v % 2 && bar % 2) L.voice(beat, t0 + st(15), 0.4, kitSnare("lofi", 0.3));
+    for (let s = 0; s < 16; s += 2) L.voice(beat, t0 + st(s), 0.25, kitHat("lofi", s % 4 ? 0.4 : 0.7));
+    if (bar % 4 === 3) L.voice(beat, t0 + st(10), 0.8, kitHat("lofi", 0.55, true));
+  }
+  mixInto(beat, lowpass(bass, 900), 1.2); lowpass(beat, 7500);
+  return { ambient, keys, beat, resolve: resolveLayer(L, CH, v) };
+}
+
+// techno: 130 BPM. A steady kick, offbeat hats, a rolling offbeat bass, one dub chord with echo.
+const TECHNO_SECTIONS = [[DK.Dm, DK.Dm, DK.Gm, DK.Dm], [DK.Dm, DK.Eb, DK.Dm, DK.Eb], [DK.Gm, DK.Dm, DK.Gm, DK.A5], [DK.Dm, DK.F, DK.Gm, DK.Dm]];
+const TECHNO_BRIGHT = [[DK.F, DK.F, DK.Bb, DK.F], [DK.Bb, DK.F, DK.Bb, DK.Dm]];
+const TECHNO_STABS = [[3, 10], [3, 7, 10, 14], [2, 6, 11], [3, 10, 13]];
+function technoSection(CH, v) {
+  const L = loop(130, 8), B = L.beat, st = (s) => s * B / 4;
+  const dark = lowpass(Float32Array.from({ length: L.buf().length }, () => rnd() * 0.03), 900);   // a dark hiss
+  const ambient = mixInto(ambientPad(L, CH, 900, v, false), dark, 1);
+  const keys = L.buf();
+  for (let bar = 0; bar < 8; bar++) {
+    const c = CH[bar >> 1], t0 = bar * 4 * B;
+    if (bar % 2 === 1 && v < 2) continue;   // the first two sections stab every other bar
+    for (const s of TECHNO_STABS[(v + bar % 4) % 4]) for (const m of c.slice(1, 4)) L.voice(keys, t0 + st(s), 0.3, sawish(hz(m), 0.3, 0.09, 8));
+  }
+  lowpass(keys, 1700); echo(keys, B * 0.75, 0.55, 2200);
+  const beat = L.buf(), bass = L.buf();
+  for (let bar = 0; bar < 8; bar++) {
+    const c = CH[bar >> 1], t0 = bar * 4 * B, root = hz(c[0]);
+    for (let q = 0; q < 4; q++) L.voice(beat, t0 + q * B, 0.6, kick(70, 40, 0.3, 1));
+    for (let q = 0; q < 4; q++) L.voice(beat, t0 + q * B + B / 2, 0.4, hat(0.6, true));   // the offbeat open hat
+    for (let s = 1; s < 16; s += 2) L.voice(beat, t0 + st(s), 0.2, hat(0.22 + 0.1 * (s % 4 === 3)));   // 16th ghosts
+    if (bar % 2) for (const q of [1, 3]) L.voice(beat, t0 + q * B, 0.4, clapS(0.55));
+    for (let q = 0; q < 4; q++) L.voice(bass, t0 + q * B + B / 2, B / 2, houseBass(root, B / 2));   // between the kicks
+  }
+  mixInto(beat, lowpass(bass, 700), 1.2); lowpass(beat, 11000);
+  return { ambient, keys, beat, resolve: resolveLayer(L, CH, v, true) };
+}
+
+// botanica: 92 BPM. Kalimba plucks, soft vibraphone answers, airy pads, rain, a shaker and a soft kick.
+const BOT_SECTIONS = [[C.Fmaj9, C.Cadd9, C.Dm9, C.Bbmaj9], [C.Bbmaj9, C.Fmaj7, C.Gm9, C.Cadd9], [C.Dm9, C.Bbmaj7, C.Fmaj9, C.Am7], [C.Cadd9, C.Fmaj7, C.Bbmaj9, C.Dm7]];
+const BOT_ARP = [[0, 2, 4, 3, 2, 4, 3, 1], [1, 3, 2, 4, 3, 2, 4, 3], [0, 3, 2, 4, 1, 3, 2, 4], [2, 4, 3, 1, 4, 3, 2, 3]];
+function rain(L, v) {   // a hush of rain with the odd drop
+  const b = L.buf();
+  for (let i = 0; i < b.length; i++) b[i] = rnd() * 0.04 * (0.65 + 0.35 * Math.sin(TAU * (0.05 + 0.012 * v) * i / SR));
+  const hush = lowpass(Float32Array.from(b), 1400); for (let i = 0; i < b.length; i++) b[i] -= hush[i];
+  lowpass(b, 6500);
+  for (let i = 0; i < b.length - 3000; i++) if (rnd() > 1 - 5 / SR) { const f = 1400 + 900 * (rnd() + 1), a = 0.05 * (rnd() + 1.2); for (let j = 0; j < 3000; j++) b[i + j] += a * Math.sin(TAU * f * j / SR) * Math.exp(-j / 400); }
+  return b;
+}
+function botanicaSection(CH, v) {
+  const L = loop(92, 8), B = L.beat, st = (s) => s * B / 4 + (s % 2 ? 0.08 * B / 4 : 0);
+  const ambient = mixInto(ambientPad(L, CH, 3200, v), rain(L, v), 1);
+  const keys = L.buf();
+  for (let bar = 0; bar < 8; bar++) {
+    const c = CH[bar >> 1], t0 = bar * 4 * B, pat = BOT_ARP[(v + ALT * (bar % 2)) % 4];
+    pat.forEach((idx, k) => L.voice(keys, t0 + k * B / 2 + humanize(), 3, kalimba(c[idx] + (idx ? 12 : 0), (k % 4 ? 0.4 : 0.6) * (0.85 + 0.15 * rnd()))));
+    if (bar % 2) L.voice(keys, t0 + 2.5 * B, B, soften(vibes(PENT[(bar + v) % 5], B, 0.3), 0.01));   // a vibraphone answer
+  }
+  lowpass(keys, 4800);
+  const beat = L.buf(), bass = L.buf();
+  for (let bar = 0; bar < 8; bar++) {
+    const t0 = bar * 4 * B, root = hz(CH[bar >> 1][0]);
+    for (const q of [0, 2]) { L.voice(beat, t0 + q * B, 0.4, kick(80, 45, 0.14, 0.4)); L.voice(bass, t0 + q * B, B, houseBass(root, B)); }
+    for (let s = 0; s < 16; s += 2) L.voice(beat, t0 + st(s), 0.25, shake(s % 4 ? 0.28 : 0.5));
+    if (bar % 2) L.voice(beat, t0 + st(10), 0.3, hat(0.3));
+  }
+  mixInto(beat, lowpass(bass, 800), 0.9); lowpass(beat, 6500);
+  return { ambient, keys, beat, resolve: resolveLayer(L, CH, v) };
 }
 
 const PACKS = [
@@ -693,6 +849,57 @@ const PACKS = [
       ambient: { explore: [0.7, 0.5], build: [0.45, 0.3], resolve: [0.6, 0.6] },
       keys: { explore: [0.3, 0.7], build: [0.7, 0.85], resolve: [0.25, 0.25] },
       beat: { explore: [0.2, 0.5], build: [0.55, 1] },
+      resolve: { resolve: [0.9, 0.9] },
+    },
+  },
+  {
+    // the genres below have no level: they sit off the harder/softer dial and are picked from the widget's genre menu
+    name: "neoclassical", home: "A", bpm: 66, bars: 8, sections: NEO_SECTIONS, make: neoSection,
+    style: { lead: { piano: true, octave: 4, level: 0.5 }, typing: "low", bells: "ep", hitLevel: 0.6, chops: false },
+    layers: {
+      ambient: { explore: [0.6, 0.5], build: [0.5, 0.45], resolve: [0.45, 0.45] },
+      keys: { explore: [0.55, 0.8], build: [0.8, 1], resolve: [0.35, 0.35] },
+      beat: { explore: [0, 0.15], build: [0.3, 0.55] },
+      resolve: { resolve: [0.9, 0.9] },
+    },
+  },
+  {
+    name: "synthwave", home: "A", bpm: 100, bars: 8, sections: SYNTH_SECTIONS, bright: DNB_HARD_BRIGHT, relative: true, make: synthwaveSection, pump: 0.35, fill: { vel: 0.9, crash: 0.35 },
+    style: { lead: { octave: 4, level: 0.7 }, hits: "synth", bells: "ep" },
+    layers: {
+      ambient: { explore: [0.8, 0.6], build: [0.5, 0.4], resolve: [0.6, 0.6] },
+      keys: { explore: [0.25, 0.6], build: [0.7, 0.9], resolve: [0.1, 0.1] },
+      beat: { explore: [0.2, 0.5], build: [0.7, 1] },
+      resolve: { resolve: [0.9, 0.9] },
+    },
+  },
+  {
+    name: "boom bap", home: "G", bpm: 88, bars: 8, sections: BAP_SECTIONS, make: boomBapSection, pump: 0.2, fill: { swing: 0.18, vel: 0.8, crash: 0.2 },
+    style: { lead: { octave: 4, level: 0.65 }, typing: "hat", bells: "ep" },
+    layers: {
+      ambient: { explore: [0.8, 0.6], build: [0.5, 0.4], resolve: [0.6, 0.6] },
+      keys: { explore: [0.35, 0.7], build: [0.7, 0.9], resolve: [0.15, 0.15] },
+      beat: { explore: [0.3, 0.6], build: [0.7, 1] },
+      resolve: { resolve: [0.9, 0.9] },
+    },
+  },
+  {
+    name: "techno", home: "A", bpm: 130, bars: 8, sections: TECHNO_SECTIONS, bright: TECHNO_BRIGHT, relative: true, make: technoSection, pump: 0.45, fill: { vel: 0.8, crash: 0.3 },
+    style: { lead: { octave: 3, level: 0.5 }, typing: "hat", hits: "tick", bandLevel: 0.6, bells: "ep", chops: false },
+    layers: {
+      ambient: { explore: [0.7, 0.5], build: [0.4, 0.3], resolve: [0.6, 0.6] },
+      keys: { explore: [0, 0.25], build: [0.45, 0.75], resolve: [0.1, 0.1] },
+      beat: { explore: [0.4, 0.7], build: [0.8, 1] },
+      resolve: { resolve: [0.9, 0.9] },
+    },
+  },
+  {
+    name: "botanica", home: "F", bpm: 92, bars: 8, sections: BOT_SECTIONS, bright: WARM, relative: true, make: botanicaSection,
+    style: { lead: { octave: 4, level: 0.8 } },
+    layers: {
+      ambient: { explore: [0.85, 0.7], build: [0.6, 0.5], resolve: [0.65, 0.65] },
+      keys: { explore: [0.4, 0.8], build: [0.8, 1], resolve: [0.3, 0.3] },
+      beat: { explore: [0, 0.25], build: [0.4, 0.8] },
       resolve: { resolve: [0.9, 0.9] },
     },
   },

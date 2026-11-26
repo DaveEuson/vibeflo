@@ -72,9 +72,11 @@ At the start of a work block (first event after 30 min quiet), a 3-tap check-in 
 | +2 | liquid (dark liquid drum & bass: low Rhodes-like chords, pads, rolling hats) | 174 |
 | +3 | dnb (drum & bass: punchy two-step over a chopped break, rolling growl bass, dark minor chords; no melody unless you turn it on, typing on a closed hat, Claude's hits a soft tick) | 174 |
 
+Five more genres sit off the dial (no level), picked from the widget's genre menu: **neoclassical** (66 BPM, solo piano arpeggios and a slow melody, strings underneath, no drums), **synthwave** (100, echoing synth arpeggio, driving bass, gated snare), **boom bap** (88, swung, dusty piano chop, hard kick and snare, vinyl crackle), **techno** (130, steady kick, offbeat hats, dub chord stab) and **botanica** (92, kalimba, marimba, rain and a shaker). The ▲▼ buttons and hotkeys still step through the eight on the dial.
+
 Every pack has 12 sections: 8 minor and 4 bright. Half are variants: one of the pack's progressions with two chords swapped for others that do the same job, played with another section's patterns, and in lofi, house and bass with the two-bar kick and stab patterns flipped.
 
-**Your own mix** (Settings… → Music, on): about 15 seconds after the first launch, VibeTunes re-renders every pack's loops for this computer, in the background at low priority (about 4–5 minutes; the music plays on meanwhile). Each install gets its own seed, so the loops differ from everyone else's:
+**Your own mix** (Settings… → Music, on): about 15 seconds after the first launch, VibeTunes re-renders every pack's loops for this computer, in the background at low priority (about 10–12 minutes; the music plays on meanwhile). Each install gets its own seed, so the loops differ from everyone else's:
 - each pack's key moves by up to 2 semitones
 - each chord progression gets another section's drum and comp patterns, some start halfway through, and the variants swap different chords
 - the small details are new: velocities, noise, voicing phases
@@ -243,12 +245,12 @@ The **Outputs** section has:
 **Master bus:** everything (packs, typing, melody, vocal chops) goes through a low cut, a gentle glue compressor and a limiter before the volume control. Session songs get the same chain, and recordings capture it. FL Studio stems stay raw for your own mix.
 
 **Real instruments:**
-- **In the packs:** the hats, snares, claps, shakers, piano (lofi keys), vibraphone (ambient and drum & bass keys) and kalimba (bells) are real recordings.
+- **In the packs:** each style has its own recorded kit and keys. Lofi: Rhodes, an acoustic kit on its "lofi" mic, upright bass. Jazz: brushes, ride, upright bass, vibraphone over a grand. House: grand piano stabs, electric bass. Liquid: Rhodes. Ambient and extreme focus: string sections. Neoclassical and boom bap: the grand. Drum & bass keeps its upright piano, hats and shakers.
 - **Live:** your typing notes and the bells play on kalimba, and the chords and the DJ melody on vibraphone.
-- **Still synthesized:** the pads, bass, kicks and stabs, as in most electronic tracks.
-- **Source:** the [Versilian Community Sample Library](https://github.com/sgossner/VCSL), which is CC0 (public domain). The 80 files used are in `samples/vcsl` with its licence. If they're missing, live sounds fall back to synths.
+- **Still synthesized:** the pads, most kicks and the electronic basses, as in most electronic tracks; synthwave and techno stay all-synth.
+- **Sources and licences:** see [CREDITS.md](CREDITS.md) and Settings → Credits. Everything is public domain (CC0) except jRhodes3d (CC BY 4.0) and the Salamander grand (CC BY 3.0), which must be credited. The files are in `samples/`, each set with its licence.
 
-`npm run pack:placeholder` rebuilds all eight generated packs (it needs `samples/vcsl`). To rebuild only some, name them: `npm run pack:placeholder -- dnb bass`. Loops are written as Ogg Vorbis (about 65 MB for all eight packs instead of about 800 MB as WAV) when `ffmpeg` with libvorbis is on the PATH, and as WAV when it isn't. The app plays either, and a pack can use any format the browser decodes.
+`npm run pack:placeholder` rebuilds all thirteen generated packs (it needs `samples/`). To rebuild only some, name them: `npm run pack:placeholder -- dnb bass`. Loops are written as Ogg Vorbis (about 65 MB for all eight packs instead of about 800 MB as WAV) when `ffmpeg` with libvorbis is on the PATH, and as WAV when it isn't. The app plays either, and a pack can use any format the browser decodes.
 
 ## Privacy
 

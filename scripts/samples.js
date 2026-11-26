@@ -4,7 +4,9 @@
 const fs = require("fs");
 const path = require("path");
 
-const SR = 44100, DIR = path.join(__dirname, "..", "samples", "vcsl");
+const SR = 44100, ROOT = path.join(__dirname, "..", "samples");
+// VCSL sets live in samples/vcsl; the others (Rhodes, grand, basses, strings, kits) in samples/<name>, each with its LICENSE
+const dirOf = (name) => (fs.existsSync(path.join(ROOT, "vcsl", name)) ? path.join(ROOT, "vcsl", name) : path.join(ROOT, name));
 const NOTE = { C: 0, "C#": 1, D: 2, "D#": 3, E: 4, F: 5, "F#": 6, G: 7, "G#": 8, A: 9, "A#": 10, B: 11 };
 
 // 16/24-bit PCM or 32-bit float WAV -> mono Float32Array at SR.
@@ -31,9 +33,9 @@ const cache = {};
 // name: a folder in samples/vcsl; only: a filter on file names. -> [{ midi (from the name, or null), data }]
 function load(name, only = /./) {
   if (cache[`${name}|${only}`]) return cache[`${name}|${only}`];
-  const set = fs.readdirSync(path.join(DIR, name)).filter((f) => f.endsWith(".wav") && only.test(f)).sort().map((f) => {
+  const set = fs.readdirSync(dirOf(name)).filter((f) => f.endsWith(".wav") && only.test(f)).sort().map((f) => {
     const m = /_([A-G]#?)(\d)_/.exec(f);
-    return { midi: m ? 12 * (+m[2] + 1) + NOTE[m[1]] : null, data: loadWav(path.join(DIR, name, f)) };
+    return { midi: m ? 12 * (+m[2] + 1) + NOTE[m[1]] : null, data: loadWav(path.join(dirOf(name), f)) };
   });
   // one gain for the whole set, so the loudest take peaks at 1 (keeps the takes' own differences)
   let peak = 0;
@@ -54,17 +56,18 @@ const play = (data, ratio, vel, dur, rel) => (t) => {
 };
 
 // Tuned: the nearest recorded note, re-pitched to `midi`.
-function note(name, midi, dur, vel = 1, rel = 0.15) {
-  const set = load(name).filter((s) => s.midi !== null);
+// only: a filter on file names (a velocity layer, say), so the nearest note comes from that layer
+function note(name, midi, dur, vel = 1, rel = 0.15, only = /./) {
+  const set = load(name, only).filter((s) => s.midi !== null);
   const s = set.reduce((a, b) => (Math.abs(b.midi - midi) < Math.abs(a.midi - midi) ? b : a));
   return play(s.data, 2 ** ((midi - s.midi) / 12), vel, dur, rel);
 }
 
 // Drums: the next take of a kind, round robin, so repeated hits don't sound copy-pasted.
 const turn = {};
-function hit(name, only, vel = 1, dur = 4) {
+function hit(name, only, vel = 1, dur = 4, ratio = 1) {
   const set = load(name, only), k = (turn[`${name}|${only}`] = ((turn[`${name}|${only}`] ?? -1) + 1) % set.length);
-  return play(set[k].data, 1, vel, dur, dur < 4 ? 0.03 : 0);
+  return play(set[k].data, ratio, vel, dur, dur < 4 ? 0.03 : 0);
 }
 
 module.exports = { note, hit, load, SR };
