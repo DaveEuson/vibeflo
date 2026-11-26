@@ -51,6 +51,8 @@ contextBridge.exposeInMainWorld("vt", {
   packMenu: (px) => ipcRenderer.invoke("widget:menu", px),
   pickPack: (name) => ipcRenderer.send("widget:pack", name),
   toggleRecord: () => ipcRenderer.send("widget:record"),
+  packCatalog: () => ipcRenderer.invoke("widget:catalog"),
+  downloadPack: (name) => ipcRenderer.send("widget:download", name),
   widgetReady: () => ipcRenderer.send("widget:ready"),
   // song gallery: ids index the list main sent; never paths
   galleryList: () => ipcRenderer.invoke("gallery:list"),

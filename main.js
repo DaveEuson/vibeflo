@@ -3,6 +3,8 @@ const { app, BrowserWindow, dialog, globalShortcut, ipcMain, screen, session, sh
 const http = require("http");
 const os = require("os");
 const { fork } = require("child_process");
+const crypto = require("crypto");
+const { fileURLToPath } = require("url");
 const fs = require("fs");
 const path = require("path");
 const mood = require("./mood");
@@ -26,7 +28,7 @@ function intensityOf(s) {
   return { value: ((t?.[1] ?? 0.5) + (effort ? EFFORT_LEVEL[effort] : 0.5)) / 2, label: [t?.[2], effort && `${effort} effort`].filter(Boolean).join(", ") };
 }
 const MAX_BODY = 8 * 1024 * 1024;   // PostToolUse carries tool output; anything bigger is dropped
-const PACKS = path.join(__dirname, "packs");
+const PACKS = process.env.VIBETUNES_PACKS ?? path.join(__dirname, "packs");   // the packs the app ships (env: a test of a fresh install)
 const VIBE_LABEL = { explore: "Exploring", build: "Building", resolve: "Resolving" };
 
 // Check-in. A work block starts with the first Claude event after this long without one.
@@ -64,7 +66,8 @@ let settings = { pack: "lofi", volume: 0.8, muted: false, widget: true, widgetPo
   lastSong: null,   // { block, n, seed, title, project, startPack, file }: enough to re-render it for an FL Studio export
   projectStyle: true, projectPacks: {}, hotkeys: true,
   mix: { ...MIX_DEFAULT },
-  ownMix: true, ownSeed: null, ownStamp: 0 };   // your own mix: packs rendered from this install's seed (null = not rendered yet)   // style per project: the pack you last picked while a project led, by its folder path
+  ownMix: true, ownSeed: null, ownStamp: 0,
+  packCatalog: true };   // the genre menu lists packs you can download (nothing downloads until you press it)   // your own mix: packs rendered from this install's seed (null = not rendered yet)   // style per project: the pack you last picked while a project led, by its folder path
 let soundNow = null, voiceList = [], midiPorts = [], audioDevices = [], packBpm = 80, activePack = null, lastChip = "null";
 let engineReady = false, songBusy = false, notice = null, recStream = null, recFile = null, recBytes = 0;   // what the engine can see right now
 
@@ -75,9 +78,12 @@ const GEN = path.join(__dirname, "scripts", "make-placeholder-pack.js");
 const genStamp = () => Math.floor(fs.statSync(GEN).mtimeMs);   // the generator changed (new sounds): render again, same seed
 const packDir = (name) => {
   const own = path.join(ownDir(), name);
-  return settings.ownMix && settings.ownSeed !== null && fs.existsSync(path.join(own, "manifest.json")) ? own : path.join(PACKS, name);
+  return settings.ownMix && settings.ownSeed !== null && fs.existsSync(path.join(own, "manifest.json")) ? own : shipDir(name);
 };
-const listPacks = () => fs.readdirSync(PACKS).filter((d) => fs.existsSync(path.join(PACKS, d, "manifest.json")));
+// Packs come shipped with the app (PACKS) or downloaded from the genre menu (userData/packs-dl).
+const dlDir = () => path.join(app.getPath("userData"), "packs-dl");
+const shipDir = (name) => (fs.existsSync(path.join(PACKS, name, "manifest.json")) ? path.join(PACKS, name) : path.join(dlDir(), name));
+const listPacks = () => [...new Set([PACKS, dlDir()].flatMap((d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((n) => fs.existsSync(path.join(d, n, "manifest.json"))) : [])))];
 // Throws with a readable reason when a manifest can't drive the engine (bad JSON, no sections, no files...).
 function readManifest(name, dir = packDir(name)) {
   const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
@@ -93,7 +99,7 @@ function readManifest(name, dir = packDir(name)) {
 let packCache = null;
 const packs = () => (packCache ??= listPacks().flatMap((name) => {
   let m;
-  try { m = readManifest(name, path.join(PACKS, name)); } catch (e) { console.warn(`pack ${name} skipped: ${e.message}`); return []; }   // level and style: the shipped pack's, whatever mix plays
+  try { m = readManifest(name, shipDir(name)); } catch (e) { console.warn(`pack ${name} skipped: ${e.message}`); return []; }   // level and style: the shipped pack's, whatever mix plays
   return [{ name, level: Number.isInteger(m.level) ? m.level : null, bpm: m.bpm, chops: m.style?.chops !== false }];
 }).sort((a, b) => (a.level ?? 99) - (b.level ?? 99) || (a.bpm ?? 0) - (b.bpm ?? 0) || a.name.localeCompare(b.name)));   // within a level: slower first
 const levelOf = (name) => packs().find((p) => p.name === name)?.level ?? null;
@@ -179,7 +185,7 @@ function renderMix(seed = Math.floor(Math.random() * 2 ** 31)) {
   if (mixJob) return;
   const tmp = ownDir() + ".new";
   fs.rmSync(tmp, { recursive: true, force: true });
-  const child = fork(GEN, ["--seed", String(seed), "--out", tmp], { stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  const child = fork(GEN, [...listPacks(), "--seed", String(seed), "--out", tmp], { stdio: ["ignore", "pipe", "pipe", "ipc"] });   // only the packs you have
   try { os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW); } catch {}
   mixJob = { child, done: 0, total: listPacks().length };
   console.log(`own mix: rendering (seed ${seed})`);
@@ -196,6 +202,81 @@ function renderMix(seed = Math.floor(Math.random() * 2 ** 31)) {
     refreshTray();
   });
 }
+
+// ---- More packs: a catalog (packs.json: [{ name, level, bpm, size, sha256, file }]) with one .vtpack file per pack
+// beside it (scripts/publish-packs.js makes both). CATALOG stays empty until the packs are hosted; VIBETUNES_CATALOG
+// points it elsewhere (a file: URL for testing; anything else must be https). Nothing is fetched while
+// settings.packCatalog is off, and a pack downloads only when you press its button.
+const CATALOG = process.env.VIBETUNES_CATALOG ?? "";
+const PACK_NAME = /^[a-z0-9][a-z0-9 -]{0,39}$/, PACK_FILE = /^[\w-]+\.vtpack$/, MAX_PACK = 200 * 1024 * 1024;
+let catalog = null, catalogAt = 0, downloading = null;   // downloading: { name, got, size }
+// bytes from an https (or, for tests, file) URL, at most max; onProgress(bytesSoFar) while it arrives
+async function getBytes(url, max, onProgress) {
+  const u = new URL(url);
+  if (u.protocol === "file:" && CATALOG.startsWith("file:")) { const b = fs.readFileSync(fileURLToPath(u)); if (b.length > max) throw new Error("too big"); return b; }
+  if (u.protocol !== "https:") throw new Error(`${u.protocol} not allowed`);
+  const r = await fetch(u, { signal: AbortSignal.timeout(120000) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const chunks = [], reader = r.body.getReader(); let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    got += value.length; if (got > max) { reader.cancel(); throw new Error("too big"); }
+    chunks.push(value); onProgress?.(got);
+  }
+  return Buffer.concat(chunks);
+}
+async function loadCatalog() {
+  if (!CATALOG || !settings.packCatalog) return [];
+  if (catalog && Date.now() - catalogAt < 3600 * 1000) return catalog;
+  const list = JSON.parse(String(await getBytes(CATALOG, 1024 * 1024)));
+  catalog = (Array.isArray(list) ? list : []).filter((p) => p && PACK_NAME.test(p.name) && PACK_FILE.test(p.file) && /^[a-f0-9]{64}$/.test(p.sha256)
+    && Number.isInteger(p.size) && p.size > 0 && p.size <= MAX_PACK).map(({ name, level, bpm, size, sha256, file }) => ({ name, level: Number.isInteger(level) ? level : null, bpm: Number(bpm) || 0, size, sha256, file }));
+  catalogAt = Date.now();
+  return catalog;
+}
+// .vtpack -> [[file name, bytes]]; plain file names only (no folders, no dot files), sizes that add up
+function unbundle(b) {
+  if (b.length < 8 || b.toString("latin1", 0, 4) !== "VTPK") throw new Error("not a pack");
+  const hl = b.readUInt32LE(4), list = JSON.parse(b.toString("utf8", 8, 8 + hl));
+  if (!Array.isArray(list) || !list.length || list.length > 500) throw new Error("bad header");
+  let at = 8 + hl;
+  const out = list.map(({ name, size }) => {
+    if (typeof name !== "string" || !/^[\w][\w .-]*\.(ogg|wav|json)$/.test(name) || name.includes("..") || !Number.isInteger(size) || size < 0) throw new Error("bad file in pack");
+    const f = [name, b.subarray(at, at + size)]; at += size; return f;
+  });
+  if (at !== b.length) throw new Error("pack size doesn't add up");
+  return out;
+}
+async function downloadPack(name) {
+  if (downloading || listPacks().includes(name)) return;
+  const entry = (await loadCatalog()).find((p) => p.name === name);
+  if (!entry) return;
+  downloading = { name, got: 0, size: entry.size }; refreshTray();
+  const dest = path.join(dlDir(), name), tmp = path.join(dlDir(), `.${name}.part`);
+  let shown = 0;
+  try {
+    const bytes = await getBytes(new URL(entry.file, CATALOG).href, entry.size, (got) => { downloading.got = got; if (Date.now() - shown > 250) { shown = Date.now(); refreshTray(); } });
+    if (bytes.length !== entry.size || crypto.createHash("sha256").update(bytes).digest("hex") !== entry.sha256) throw new Error("checksum doesn't match the catalog");
+    const files = unbundle(bytes);
+    fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
+    for (const [f, data] of files) fs.writeFileSync(path.join(tmp, f), data);
+    if (readManifest(name, tmp).name !== name) throw new Error("the pack inside has another name");   // readManifest throws on an unusable pack
+    fs.rmSync(dest, { recursive: true, force: true }); fs.renameSync(tmp, dest);
+    packCache = null;
+    console.log(`pack download: ${name} ready (${(entry.size / 1e6).toFixed(1)} MB)`);
+  } catch (e) {
+    console.warn(`pack download: ${name} failed (${e.message})`);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  } finally { downloading = null; refreshTray(); }
+}
+// the widget's menu: catalog packs you don't have yet ([] when off, offline or not hosted)
+ipcMain.handle("widget:catalog", async (e) => {
+  if (!fromWidget(e)) return [];
+  try { const have = new Set(listPacks()); return (await loadCatalog()).filter((p) => !have.has(p.name)).map(({ name, level, bpm, size }) => ({ name, level, bpm, size })); }
+  catch (err) { console.warn(`pack catalog: ${err.message}`); return []; }
+});
+ipcMain.on("widget:download", (e, name) => { if (fromWidget(e) && typeof name === "string" && PACK_NAME.test(name)) downloadPack(name); });
 
 // Settings window: shows the tray's view model (pushed on every refreshTray) and calls actions by name.
 // Only the names below, each with its arguments checked here; nothing it sends is a path.
@@ -232,6 +313,7 @@ const FROM_SETTINGS = {
   setMidiBuiltin: (v) => actions.setMidiBuiltin(bool(v)),
   setAudioOut: (id) => { if (id === "" || id === settings.audioOut || audioDevices.some((d) => d.id === id)) actions.setAudioOut(id); },
   setOwnMix: (v) => actions.setOwnMix(bool(v)),
+  setPackCatalog: (v) => { settings.packCatalog = bool(v); catalog = null; saveSettings(); refreshTray(); },
   rerollMix: () => actions.rerollMix(),
   setMix: (k, v) => actions.setMix(String(k), v),
   resetMix: () => actions.resetMix(),
@@ -292,7 +374,7 @@ function refreshTray() {   // tray + widget views
     sessions: sessions.view(), intensity: settings.modelIntensity ? intensityOf(sessions.lead()).label : null, outputs: { midiOut: settings.midiOut, midiBuiltin: settings.midiBuiltin, midiPorts, audioOut: settings.audioOut, audioDevices },
     playing: m.active, muted: settings.muted, pack: settings.pack, packs: packs(),
     project: leadCwd() ? { name: path.basename(leadCwd()), pack: settings.projectPacks[leadCwd()] ?? null } : null, projectStyle: settings.projectStyle,
-    mix: settings.mix, mixDefault: MIX_DEFAULT, ownMix: settings.ownMix, ownReady: settings.ownSeed !== null, mixing: mixJob ? { done: mixJob.done, total: mixJob.total } : null,
+    mix: settings.mix, mixDefault: MIX_DEFAULT, packCatalog: settings.packCatalog, ownMix: settings.ownMix, ownReady: settings.ownSeed !== null, mixing: mixJob ? { done: mixJob.done, total: mixJob.total } : null,
     hotkeys: settings.hotkeys, hotkeyList: HOTKEYS.map(([keys, label], i) => ({ keys: keysLabel(hotkeysOn[i] ?? C_A + keys[0]), label, taken: settings.hotkeys && !hotkeysOn[i] })), canUp: !!packStep(1), canDown: !!packStep(-1),
     volume: settings.volume, widget: settings.widget, autoLevel: settings.autoLevel, coach: settings.coach, autoSong: settings.autoSong, mascot: settings.mascot, modelIntensity: settings.modelIntensity, lyrics: settings.lyrics, lyricsClaude: settings.lyricsClaude, vocals: settings.vocals, liveVocals: settings.liveVocals, callResponse: settings.callResponse, voice: settings.voice, voices: voiceList, sound: settings.sound, soundNow, recording: !!recStream, lastSong: settings.lastSong?.title ?? null, flTemplate: fs.existsSync(flTemplate()),
   };
@@ -300,7 +382,7 @@ function refreshTray() {   // tray + widget views
   settingsWin?.webContents.send("settings:state", view);
   const [lo, hi] = levelRange();
   widget?.webContents.send("state", {
-    pack: settings.pack, packs: packs().map(({ name, level }) => ({ name, level })), label, sounding: m.active && !settings.muted, vibe: m.vibe, energy: m.energy, duck: m.duck, bpm: packBpm,
+    pack: settings.pack, packs: packs().map(({ name, level, bpm }) => ({ name, level, bpm })), downloading: downloading && { name: downloading.name, pct: Math.floor(100 * downloading.got / downloading.size) }, label, sounding: m.active && !settings.muted, vibe: m.vibe, energy: m.energy, duck: m.duck, bpm: packBpm,
     level: levelOf(settings.pack), lo, hi, canUp: !!packStep(1), canDown: !!packStep(-1), chip: chipNow(), recording: !!recStream, mascot: settings.mascot, lyrics: settings.lyrics, vocals: settings.vocals,
     volume: settings.volume,
   });

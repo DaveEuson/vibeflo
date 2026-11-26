@@ -24,7 +24,7 @@ vt.onState((s) => {
   $("play").innerHTML = s.sounding ? ICONS.stop : ICONS.play;
   $("play").setAttribute("aria-label", s.sounding ? "Stop music" : "Play music");
   $("packname").textContent = s.pack;
-  setPacks(s.packs, s.pack);
+  setPacks(s.packs, s.pack, s.downloading);
   if (s.mascot !== undefined && s.mascot !== mascot) { mascot = s.mascot; show(mascot ? "bop" : "meter"); }
   // level dial
   $("up").disabled = !s.canUp; $("down").disabled = !s.canDown;
@@ -90,18 +90,32 @@ for (const el of [$("vol"), $("volbar")]) el.addEventListener("wheel", (e) => {
   setVol(Math.round((volume + (e.deltaY < 0 ? 0.05 : -0.05)) * 20) / 20, true);
   openVolume(true);
 }, { passive: false });
-// Genre menu: the pack name opens a list above the pill; main grows the window to fit (vt.packMenu).
-let packs = [], current = "", menuOpen = false, menuTimer;
-function setPacks(list, cur) {
-  const key = JSON.stringify([list, cur]);
-  if (key === JSON.stringify([packs, current])) return;
-  packs = list ?? []; current = cur;
-  $("packmenu").replaceChildren(...[...packs].reverse().map((p) => {   // hardest and fastest on top, nearest the ▲
-    const b = document.createElement("button");
-    b.className = "pm"; b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(p.name === current));
+// Genre menu: the pack name opens a list above the pill; main grows the window to fit (vt.packMenu). Packs you don't
+// have yet (from the online catalog, when it's on) show a ⬇ with their size; pressing it downloads the pack.
+let packs = [], extras = [], current = "", dl = null, menuOpen = false, menuTimer, shown = "";
+function setPacks(list, cur, downloading) { packs = list ?? []; current = cur; dl = downloading ?? null; renderMenu(); }
+const menuItems = () => [...packs.map((p) => ({ ...p, have: true })), ...extras.filter((e) => !packs.some((p) => p.name === e.name)).map((e) => ({ ...e, have: false }))]
+  .sort((a, b) => (b.level ?? -99) - (a.level ?? -99) || (b.bpm ?? 0) - (a.bpm ?? 0) || b.name.localeCompare(a.name));   // hardest and fastest on top, nearest the ▲
+function renderMenu() {
+  const key = JSON.stringify([packs, extras, current, dl]);
+  if (key === shown) return;
+  shown = key;
+  $("packmenu").replaceChildren(...menuItems().map((p) => {
+    const b = document.createElement("button"), tag = document.createElement("small"), mb = `${Math.max(1, Math.round((p.size ?? 0) / 1e6))} MB`;
+    b.className = p.have ? "pm" : "pm get";
     b.append(p.name);
-    if (p.level !== null) { const l = document.createElement("small"); l.textContent = p.level > 0 ? `+${p.level}` : String(p.level); b.append(l); }
-    b.addEventListener("click", () => { if (p.name !== current) vt.pickPack(p.name); openMenu(false); });
+    if (p.have) {
+      b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(p.name === current));
+      tag.textContent = p.level === null ? "" : p.level > 0 ? `+${p.level}` : String(p.level);
+      b.addEventListener("click", () => { if (p.name !== current) vt.pickPack(p.name); openMenu(false); });
+    } else {
+      b.setAttribute("role", "menuitem");
+      tag.textContent = dl?.name === p.name ? `${dl.pct}%` : `⬇ ${mb}`;
+      b.setAttribute("aria-label", dl?.name === p.name ? `Downloading ${p.name}, ${dl.pct}%` : `Download ${p.name}, ${mb}`);
+      b.title = "Download this pack";
+      b.addEventListener("click", () => { if (!dl) vt.downloadPack(p.name); });
+    }
+    b.append(tag);
     return b;
   }));
 }
@@ -111,7 +125,10 @@ async function openMenu(open) {
   $("packname").setAttribute("aria-expanded", String(open));
   const m = $("packmenu");
   if (!open) { m.classList.remove("show"); vt.packMenu(0); return; }
-  const room = await vt.packMenu(Math.min(packs.length * 27 + 16, 300));
+  try { extras = await vt.packCatalog(); } catch { extras = []; }   // [] when it's off, offline or not hosted
+  if (!menuOpen) return;
+  renderMenu();
+  const room = await vt.packMenu(Math.min(menuItems().length * 27 + 16, 300));
   if (!menuOpen) return;
   if (room < 60) { menuOpen = false; $("packname").setAttribute("aria-expanded", "false"); vt.packMenu(0); return; }   // no room above the pill
   m.style.maxHeight = `${room}px`; m.classList.add("show");

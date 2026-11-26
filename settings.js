@@ -64,6 +64,7 @@ function render(s) {
     section("Music",
       choose("pack", "Pack", "the level dial: + harder, − softer", s.packs.map((p) => [p.name, p.level === null ? p.name : `${p.level > 0 ? "+" : ""}${p.level}  ${p.name}`]), s.pack, (v) => act("setPack", v)),
       ownMixRow(s),
+      toggle("packCatalog", "More packs", "the widget's genre menu lists packs you can download; nothing downloads until you press ⬇", s.packCatalog, (v) => act("setPackCatalog", v)),
       row("Level", "one step along the dial", [button("down", "Bring it down", () => act("levelStep", -1), s.canDown), button("up", "Push it", () => act("levelStep", 1), s.canUp)]),
       toggle("projectStyle", "Style per project", "each project keeps the pack you pick while it leads", s.projectStyle, (v) => act("setProjectStyle", v)),
       s.projectStyle && s.project ? row(`Leading session's folder: ${s.project.name}`, `${s.project.pack ? `its style: ${s.project.pack}` : "no style saved yet: the pack you pick now becomes its style"} · only the folder name is used`, button("forget", "Forget", () => act("forgetProjectStyle"), !!s.project.pack)) : null,

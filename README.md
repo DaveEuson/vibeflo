@@ -79,6 +79,8 @@ At the start of a work block (first event after 30 min quiet), a 3-tap check-in 
 
 Packs that share a level are each a step: ▲▼, the hotkeys, the coach and auto-level move one pack at a time in the order above (within a level, the slower one first). Pick any pack directly from the widget's genre menu.
 
+**More packs (downloads):** the app ships three packs (lofi, ambient, dnb); the others download on request. Click the pack name on the widget: packs you don't have show ⬇ and their size; press it and the pack downloads, is checked against the catalog's SHA-256, and appears in the list (and on the dial). Downloaded packs live in `%APPDATA%ibetunes\packs-dl`. Settings → Music → **More packs** turns the catalog off (then nothing is fetched). To publish: `node scripts/publish-packs.js` writes one `.vtpack` per pack plus `packs.json` to `dist-packs/`; upload them side by side over https and set `CATALOG` in `main.js` to the `packs.json` URL. Until then the catalog is empty and the menu lists only installed packs. (For testing: `VIBETUNES_PACKS` points the app at another shipped-packs folder, `VIBETUNES_CATALOG` at another catalog, a `file:` URL allowed.)
+
 Every pack has 12 sections: 8 minor and 4 bright. Half are variants: one of the pack's progressions with two chords swapped for others that do the same job, played with another section's patterns, and in lofi, house and bass with the two-bar kick and stab patterns flipped.
 
 **Your own mix** (Settings… → Music, on): about 15 seconds after the first launch, VibeTunes re-renders every pack's loops for this computer, in the background at low priority (about 10–12 minutes; the music plays on meanwhile). Each install gets its own seed, so the loops differ from everyone else's:
