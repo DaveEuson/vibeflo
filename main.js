@@ -589,12 +589,14 @@ ipcMain.handle("pack:load", (e, name) => {
 ipcMain.handle("samples:load", (e) => {
   if (!fromEngine(e)) return null;
   const out = {};
-  for (const inst of ["kalimba", "vibes", "piano"]) {
-    const dir = path.join(__dirname, "samples", "vcsl", inst);
+  // the Rhodes: one velocity layer; the grand: octaves 2-6 (a full set would be a lot of memory for a melody)
+  const ONLY = { rhodes: /_v3\./, grand: /_[A-G]#?[2-6]_/ };
+  for (const inst of ["kalimba", "vibes", "piano", "rhodes", "grand"]) {
+    const vcsl = path.join(__dirname, "samples", "vcsl", inst), dir = fs.existsSync(vcsl) ? vcsl : path.join(__dirname, "samples", inst);
     out[inst] = {};
     for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
       const m = /_([A-G]#?\d)_/.exec(f);
-      if (m && f.endsWith(".wav")) out[inst][m[1]] ??= fs.readFileSync(path.join(dir, f));
+      if (m && f.endsWith(".wav") && (ONLY[inst]?.test(f) ?? true)) out[inst][m[1]] ??= fs.readFileSync(path.join(dir, f));
     }
   }
   // one-shots for the band in drum & bass: other sessions play recorded hats and shakers, one sound per voice

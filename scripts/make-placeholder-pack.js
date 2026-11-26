@@ -770,7 +770,7 @@ function botanicaSection(CH, v) {
 
 const PACKS = [
   {
-    name: "ambient", level: -3, home: "E", bpm: 70, bars: 8, sections: AMBIENT_SECTIONS, make: ambientSection,
+    name: "ambient", level: -3, home: "E", style: { lead: { inst: "rhodes", octave: 4, level: 0.8 } }, bpm: 70, bars: 8, sections: AMBIENT_SECTIONS, make: ambientSection,
     layers: {
       ambient: { explore: [0.9, 0.8], build: [0.8, 0.7], resolve: [0.6, 0.6] },
       keys: { explore: [0.2, 0.55], build: [0.5, 0.75], resolve: [0.15, 0.15] },
@@ -791,7 +791,7 @@ const PACKS = [
     },
   },
   {
-    name: "bass", level: 1, home: "F", style: { lead: { synth: true }, hits: "synth" }, bpm: 140, bars: 8, sections: BASS_SECTIONS, make: bassSection, pump: 0.4, fill: { vel: 0.9, crash: 0.35 },
+    name: "bass", level: 1, home: "F", style: { lead: { inst: "piano" }, hits: "synth" }, bpm: 140, bars: 8, sections: BASS_SECTIONS, make: bassSection, pump: 0.4, fill: { vel: 0.9, crash: 0.35 },
     layers: {
       ambient: { explore: [0.9, 0.6], build: [0.45, 0.3], resolve: [0.6, 0.6] },
       keys: { explore: [0.15, 0.5], build: [0.5, 0.75] },
@@ -802,7 +802,7 @@ const PACKS = [
   {
     name: "liquid", level: 2, home: "B", bright: WARM, relative: true,
     // dark liquid: the DJ melody an octave down and quieter, typing on low vibraphone, no bells
-    style: { lead: { octave: 3, level: 0.55 }, typing: "low", bells: "ep" }, bpm: 174, bars: 16, sections: DNB_SECTIONS, make: liquidSection, pump: 0.15, fill: { vel: 0.7, crash: 0.25 },
+    style: { lead: { inst: "rhodes", octave: 3, level: 0.55 }, typing: "low", bells: "ep" }, bpm: 174, bars: 16, sections: DNB_SECTIONS, make: liquidSection, pump: 0.15, fill: { vel: 0.7, crash: 0.25 },
     layers: {
       ambient: { explore: [0.9, 0.6], build: [0.45, 0.3], resolve: [0.6, 0.6] },
       keys: { explore: [0.2, 0.6], build: [0.5, 0.75] },
@@ -822,7 +822,7 @@ const PACKS = [
     },
   },
   {
-    name: "lofi", level: -1, home: "D", bpm: 80, bars: 8, sections: LOFI_SECTIONS, make: lofiSection, pump: 0.12, fill: { swing: 0.18, vel: 0.55 },
+    name: "lofi", level: -1, home: "D", style: { lead: { inst: "rhodes" } }, bpm: 80, bars: 8, sections: LOFI_SECTIONS, make: lofiSection, pump: 0.12, fill: { swing: 0.18, vel: 0.55 },
     layers: {
       ambient: { explore: [0.9, 0.7], build: [0.6, 0.45], resolve: [0.6, 0.6] },
       keys: { explore: [0.2, 0.7], build: [0.7, 0.85], resolve: [0.2, 0.2] },
@@ -831,7 +831,7 @@ const PACKS = [
     },
   },
   {
-    name: "house", level: 0, home: "G", style: { lead: { octave: 4, level: 0.65 } },   // the melody sits back behind the organ stabs
+    name: "house", level: 0, home: "G", style: { lead: { inst: "grand", octave: 4, level: 0.65 } },   // the melody sits back behind the organ stabs
     bpm: 122, bars: 8, sections: HOUSE_SECTIONS, make: houseSection, pump: 0.35, fill: { swing: 0.1, vel: 0.8, crash: 0.3 },
     layers: {
       ambient: { explore: [0.9, 0.6], build: [0.5, 0.35], resolve: [0.6, 0.6] },
@@ -855,7 +855,7 @@ const PACKS = [
   {
     // the genres below share dial levels with the first eight; on the dial, the slower of two at a level comes first
     name: "neoclassical", level: -3, home: "A", bpm: 66, bars: 8, sections: NEO_SECTIONS, make: neoSection,
-    style: { lead: { piano: true, octave: 4, level: 0.5 }, typing: "low", bells: "ep", hitLevel: 0.6, chops: false },
+    style: { lead: { inst: "grand", octave: 4, level: 0.5 }, typing: "grand", bells: "ep", hitLevel: 0.6, chops: false },
     layers: {
       ambient: { explore: [0.6, 0.5], build: [0.5, 0.45], resolve: [0.45, 0.45] },
       keys: { explore: [0.55, 0.8], build: [0.8, 1], resolve: [0.35, 0.35] },
@@ -865,7 +865,7 @@ const PACKS = [
   },
   {
     name: "synthwave", level: 1, home: "A", bpm: 100, bars: 8, sections: SYNTH_SECTIONS, bright: DNB_HARD_BRIGHT, relative: true, make: synthwaveSection, pump: 0.35, fill: { vel: 0.9, crash: 0.35 },
-    style: { lead: { octave: 4, level: 0.7 }, hits: "synth", bells: "ep" },
+    style: { lead: { inst: "rhodes", octave: 4, level: 0.7 }, hits: "synth", bells: "ep" },
     layers: {
       ambient: { explore: [0.8, 0.6], build: [0.5, 0.4], resolve: [0.6, 0.6] },
       keys: { explore: [0.25, 0.6], build: [0.7, 0.9], resolve: [0.1, 0.1] },

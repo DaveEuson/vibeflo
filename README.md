@@ -95,7 +95,7 @@ When the new loops are ready they mix in at the next section. **Reroll** makes a
 - **Typing sound:** kalimba / low vibraphone / off
 - **Mood:** brighter (more major sections) / balanced / darker (minor except right after a win)
 
-Each pack has its own default style. Bass music plays the melody on a supersaw synth lead, Claude's edit, read and failure hits as short synth stabs, and other sessions' band voices on synths above the bass (manifest `"style": { "lead": { "synth": true }, "hits": "synth" }`). Drum & bass plays the melody on a recorded upright piano (`"lead": { "piano": true }`), your typing as a closed hat, Claude's hits as soft ticks and the band as recorded hats and shakers. **Pack default** keeps that style.
+Each pack has its own default style. The DJ melody plays on the pack's own keyboard: Rhodes in lofi, ambient, liquid and synthwave, the grand in house and neoclassical, the upright piano in bass music and drum & bass, vibraphone elsewhere (manifest `"style": { "lead": { "inst": "rhodes" } }`; `"inst"` is `synth`, `piano`, `rhodes` or `grand`). Your typing plays on kalimba, low vibraphone (`"typing": "low"`), the grand in neoclassical (`"typing": "grand"`) or a closed hat in drum & bass. Bass music plays Claude's edit, read and failure hits as short synth stabs and other sessions' band voices on synths above the bass (`"hits": "synth"`). Drum & bass plays Claude's hits as soft ticks and the band as recorded hats and shakers. **Pack default** keeps that style.
 
 **Mixer** (Settings… → Mixer): seven sliders, 0–200%, for the live sound: the music loops, your typing, Claude's hits, the melody, other sessions' band voices, the live vocal chops and the bass. The bass slider works in drum & bass, where the bass is its own layer so you can turn it down without touching the drums. They start with typing at 70% and chops at 150% and are remembered; **Reset** returns to those. Session songs and FL exports keep their own balance. Claude's hits are already close to full level, so the slider mostly turns them down.
 
@@ -251,7 +251,7 @@ The **Outputs** section has:
 
 **Real instruments:**
 - **In the packs:** each style has its own recorded kit and keys. Lofi: Rhodes, an acoustic kit on its "lofi" mic, upright bass. Jazz: brushes, ride, upright bass, vibraphone over a grand. House: grand piano stabs, electric bass. Liquid: Rhodes. Ambient and extreme focus: string sections. Neoclassical and boom bap: the grand. Drum & bass keeps its upright piano, hats and shakers.
-- **Live:** your typing notes and the bells play on kalimba, and the chords and the DJ melody on vibraphone.
+- **Live:** the DJ melody plays on each pack's keyboard (Rhodes, grand, upright piano or vibraphone); your typing and the bells on kalimba unless the pack says otherwise; the chords on vibraphone.
 - **Still synthesized:** the pads, most kicks and the electronic basses, as in most electronic tracks; synthwave and techno stay all-synth.
 - **Sources and licences:** see [CREDITS.md](CREDITS.md) and Settings → Credits. Everything is public domain (CC0) except jRhodes3d (CC BY 4.0) and the Salamander grand (CC BY 3.0), which must be credited. The files are in `samples/`, each set with its licence.
 

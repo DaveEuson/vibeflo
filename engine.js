@@ -218,7 +218,7 @@ async function loadSamples() {
     }
     SAMPLES = out.kalimba && Object.keys(out.kalimba).length && out.vibes && Object.keys(out.vibes).length ? out : null;
   } catch (e) { console.warn(`samples: using synths (${e.message})`); }
-  console.log(`samples: ${SAMPLES ? `kalimba + vibraphone${Object.keys(SAMPLES.perc ?? {}).length ? " + band percussion" : ""}` : "synths"}`);
+  console.log(`samples: ${SAMPLES ? Object.entries(SAMPLES).filter(([, v]) => Object.keys(v).length).map(([k]) => k).join(" + ") : "synths"}`);
 }
 
 // The hit instruments, built on a given Tone context: the live one, or an offline one when rendering a session song.
@@ -248,6 +248,12 @@ function makeInstruments(dest, context) {
     // filter sweep and a little glide, widened by chorus below (one plain saw sounded like a cheap preset)
     // drum & bass's melody (manifest style.lead.piano): the recorded upright piano, a little warmed
     pianoLead: S?.piano && Object.keys(S.piano).length ? sampler(S.piano, { release: 1.2, volume: -8 }) : null,
+    // the melody on a pack's own keyboard (manifest style.lead.inst "rhodes" or "grand"), and your typing on it (style.typing).
+    // Volumes measured to sit at the vibraphone lead's level (melody) and between kalimba and low vibes (typing).
+    rhodesLead: S?.rhodes && Object.keys(S.rhodes).length ? sampler(S.rhodes, { release: 1.2, volume: -23 }) : null,
+    grandLead: S?.grand && Object.keys(S.grand).length ? sampler(S.grand, { release: 1.2, volume: -2 }) : null,
+    rhodesKey: S?.rhodes && Object.keys(S.rhodes).length ? sampler(S.rhodes, { release: 0.6, volume: -26 }).connect(delay) : null,
+    grandKey: S?.grand && Object.keys(S.grand).length ? sampler(S.grand, { release: 0.8, volume: -9 }).connect(delay) : null,
     synthLead: new Tone.MonoSynth({ oscillator: { type: "fatsawtooth", count: 3, spread: 28 }, portamento: 0.03, filter: { Q: 1, type: "lowpass", rolloff: -24 },
       filterEnvelope: { attack: 0.02, decay: 0.4, sustain: 0.5, release: 0.4, baseFrequency: 700, octaves: 2.2 },
       envelope: { attack: 0.012, decay: 0.3, sustain: 0.75, release: 0.35 }, volume: -15, ...C }),
@@ -287,7 +293,8 @@ function makeInstruments(dest, context) {
     voice(0.3, 0, Tone.Synth, { oscillator: { type: "square4" }, envelope: { attack: 0.003, decay: 0.25, sustain: 0, release: 0.3 } }, "kalimba", 2200, "hat2"),   // pluck
   ];
   const leadGain = new Tone.Gain({ gain: context ? 1 : 0, ...C }).connect(delay);
-  inst.lead.connect(leadGain); inst.pianoLead?.connect(new Tone.Filter({ frequency: 3200, type: "lowpass", ...C }).connect(leadGain)); inst.synthLead.connect(new Tone.Chorus({ frequency: 1.2, delayTime: 3.5, depth: 0.6, wet: 0.5, ...C }).connect(leadGain).start());
+  inst.lead.connect(leadGain); inst.pianoLead?.connect(new Tone.Filter({ frequency: 3200, type: "lowpass", ...C }).connect(leadGain));
+  inst.rhodesLead?.connect(leadGain); inst.grandLead?.connect(new Tone.Filter({ frequency: 5000, type: "lowpass", ...C }).connect(leadGain)); inst.synthLead.connect(new Tone.Chorus({ frequency: 1.2, delayTime: 3.5, depth: 0.6, wet: 0.5, ...C }).connect(leadGain).start());
   // style: the playing pack's manifest "style" (how these instruments behave in it), set when the pack or section changes
   return { inst, band, leadGain, delay, style: {}, ready: Promise.all([verb.ready, bandVerb.ready]) };
 }
@@ -318,7 +325,12 @@ function playPhrase(set, phrase, voice, t, e8, live, collect) {
 }
 
 let live = null;   // the live instrument set
-const leadOf = (set) => set.style.lead?.synth ? set.inst.synthLead : set.style.lead?.piano && set.inst.pianoLead ? set.inst.pianoLead : set.inst.lead;
+// the melody's instrument: style.lead.inst ("synth", "piano", "rhodes", "grand"; the older style.lead.synth / .piano flags still
+// work), falling back to the vibraphone lead when that instrument's samples are missing
+const LEADS = { synth: "synthLead", piano: "pianoLead", rhodes: "rhodesLead", grand: "grandLead" };
+const leadOf = (set) => { const l = set.style.lead ?? {}; return set.inst[LEADS[l.inst ?? (l.synth ? "synth" : l.piano ? "piano" : "")]] ?? set.inst.lead; };
+// your typing's instrument and octave: style.typing "low" (low vibraphone), a pack keyboard ("rhodes", "grand"), else kalimba
+const keysOf = (set) => (set.style.typing === "low" ? [set.inst.keyLow, 3] : set.inst[`${set.style.typing}Key`] ? [set.inst[`${set.style.typing}Key`], 4] : [set.inst.key, 4]);
 
 function initHits(dest, manifest) {
   setKey(manifest);
@@ -340,10 +352,10 @@ function initHits(dest, manifest) {
     walk = Math.max(0, Math.min(10, walk + [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)]));
     const vel = 0.5 + Math.random() * 0.3;
     if (live.style.typing === "off") return;
-    const low = live.style.typing === "low", o = low ? 3 : 4;
+    const [keys, o] = keysOf(live);
     const heard = Math.min(1, vel * mix.typing);   // the mixer's level for typing; MIDI keeps the played velocity
     if (playBuiltin()) live.style.typing === "hat" ? live.inst.hat.triggerAttackRelease("32n", humanAt(time), heard)
-      : (low ? live.inst.keyLow : live.inst.key).triggerAttackRelease(humanFreq(walk, o), "16n", humanAt(time), heard);
+      : keys.triggerAttackRelease(humanFreq(walk, o), "16n", humanAt(time), heard);
     sendNote(CH_KEYS, noteOf(walk, o), "16n", time, vel);
   }, "16n");
   // The DJ's melody: the current motif on a two-bar loop, phrased in fours and fitted to the section's chords.
@@ -709,9 +721,9 @@ function placeHits(set, s, m, commitIdx, collect) {
     for (let j = 0; j < Math.min(4, Math.ceil(e.k / 3)) && at + j < last * 2; j++, notes++) {
       w = Math.max(0, Math.min(10, w + [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)]));
       const at16 = s.start + (at + j) * e16, vel = 0.5 + Math.random() * 0.3;
-      const low = set.style.typing === "low", o = low ? 3 : 4;
+      const [keys, o] = keysOf(set);
       if (set.style.typing === "hat") set.inst.hat.triggerAttackRelease("32n", humanAt(at16), vel);
-      else (low ? set.inst.keyLow : set.inst.key).triggerAttackRelease(humanFreq(w, o), "16n", humanAt(at16), vel);
+      else keys.triggerAttackRelease(humanFreq(w, o), "16n", humanAt(at16), vel);
       collect?.push({ ch: CH_KEYS, note: noteOf(w, o), t: at16, dur: e16, vel });
     }
   });
