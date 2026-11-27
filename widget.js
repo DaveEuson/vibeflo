@@ -102,11 +102,17 @@ for (const el of [$("vol"), $("volbar")]) el.addEventListener("wheel", (e) => {
   openVolume(true);
 }, { passive: false });
 // Genre menu: the pack name opens a list above the pill; main grows the window to fit (vt.packMenu). Packs you don't
-// have yet (from the online catalog, when it's on) show a ⬇ with their size; pressing it downloads the pack.
+// have yet (from the online catalog, when it's on) show a ⬇ with their size; pressing it downloads the pack. Downloaded
+// packs with a newer version get one "Update packs" row at the top.
 let packs = [], extras = [], current = "", dl = null, menuOpen = false, menuTimer, shown = "";
-function setPacks(list, cur, downloading) { packs = list ?? []; current = cur; dl = downloading ?? null; renderMenu(); }
-const menuItems = () => [...packs.map((p) => ({ ...p, have: true })), ...extras.filter((e) => !packs.some((p) => p.name === e.name)).map((e) => ({ ...e, have: false }))]
-  .sort((a, b) => (b.level ?? -99) - (a.level ?? -99) || (b.bpm ?? 0) - (a.bpm ?? 0) || b.name.localeCompare(a.name));   // hardest and fastest on top, nearest the ▲
+function setPacks(list, cur, downloading) {
+  const was = dl; packs = list ?? []; current = cur; dl = downloading ?? null;
+  if (was && !dl && menuOpen) vt.packCatalog().then((l) => { extras = l ?? []; renderMenu(); }, () => {});   // a download or update finished: what's left
+  renderMenu();
+}
+const updates = () => extras.filter((e) => e.update);
+const menuItems = () => [...(updates().length ? [{ update: true }] : []), ...[...packs.map((p) => ({ ...p, have: true })), ...extras.filter((e) => !e.update && !packs.some((p) => p.name === e.name)).map((e) => ({ ...e, have: false }))]
+  .sort((a, b) => (b.level ?? -99) - (a.level ?? -99) || (b.bpm ?? 0) - (a.bpm ?? 0) || b.name.localeCompare(a.name))];   // hardest and fastest on top, nearest the ▲
 function renderMenu() {
   const key = JSON.stringify([packs, extras, current, dl]);
   if (key === shown) return;
@@ -114,6 +120,17 @@ function renderMenu() {
   $("packmenu").replaceChildren(...menuItems().map((p) => {
     const b = document.createElement("button"), tag = document.createElement("small"), mb = `${Math.max(1, Math.round((p.size ?? 0) / 1e6))} MB`;
     b.className = p.have ? "pm" : "pm get";
+    if (p.update) {
+      const ups = updates(), n = ups.length, size = `${Math.max(1, Math.round(ups.reduce((t, u) => t + u.size, 0) / 1e6))} MB`, busy = dl && ups.some((u) => u.name === dl.name);
+      b.append("Update packs");
+      b.setAttribute("role", "menuitem");
+      tag.textContent = busy ? `${dl.name} ${dl.pct}%` : `⟳ ${n} · ${size}`;
+      b.setAttribute("aria-label", busy ? `Updating ${dl.name}, ${dl.pct}%` : `Update ${n} downloaded pack${n > 1 ? "s" : ""}, ${size}`);
+      b.title = `Newer versions: ${ups.map((u) => u.name).join(", ")}`;
+      b.addEventListener("click", () => { if (!dl) vt.updatePacks(); });
+      b.append(tag);
+      return b;
+    }
     b.append(p.name);
     if (p.have) {
       b.setAttribute("role", "menuitemradio"); b.setAttribute("aria-checked", String(p.name === current));

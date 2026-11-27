@@ -81,7 +81,7 @@ let engineReady = false, songBusy = false, notice = null, recStream = null, recF
 // there (added since the last render) plays the shipped one.
 const ownDir = () => path.join(app.getPath("userData"), "packs-own");
 const GEN = path.join(__dirname, "scripts", "make-placeholder-pack.js");
-const genStamp = () => Math.floor(fs.statSync(GEN).mtimeMs);   // the generator changed (new sounds): render again, same seed
+const genStamp = () => { try { return Math.floor(fs.statSync(GEN).mtimeMs); } catch { return settings.ownStamp; } };   // the generator changed (new sounds): render again, same seed; no generator: never
 const packDir = (name) => {
   const own = path.join(ownDir(), name);
   return settings.ownMix && settings.ownSeed !== null && fs.existsSync(path.join(own, "manifest.json")) ? own : shipDir(name);
@@ -269,6 +269,29 @@ async function loadCatalog() {
   catalogAt = Date.now();
   return catalog;
 }
+// Updates: each downloaded pack keeps the SHA-256 of the .vtpack it came from (SRC). One that differs from the catalog's
+// (or has none: downloaded before this) has a newer version; the genre menu offers to update it. Shipped packs never.
+const SRC = ".catalog-sha256";
+const shipped = (name) => fs.existsSync(path.join(PACKS, name, "manifest.json"));
+const fromCatalog = (name) => { try { return fs.readFileSync(path.join(dlDir(), name, SRC), "utf8").trim(); } catch { return ""; } };
+async function outdated() {
+  const have = new Set(listPacks());
+  return (await loadCatalog()).filter((p) => have.has(p.name) && !shipped(p.name) && fromCatalog(p.name) !== p.sha256);
+}
+async function updatePacks() {
+  if (downloading) return;
+  let list;
+  try { list = await outdated(); } catch (e) { console.warn(`pack update: ${e.message}`); return; }
+  let done = 0;
+  for (const p of list) if (await downloadPack(p.name)) done++;
+  if (done) { notice = { text: done === 1 ? `Updated ${list[0].name}` : `Updated ${done} packs` }; refreshTray(); }
+}
+// a rename Windows may refuse for a moment (antivirus holding new files, a file still open)
+async function move(from, to) {
+  for (let k = 0; ; k++) {
+    try { fs.renameSync(from, to); return; } catch (err) { if (k >= 4 || !["EPERM", "EBUSY"].includes(err.code)) throw err; await new Promise((r) => setTimeout(r, 500)); }
+  }
+}
 // .vtpack -> [[file name, bytes]]; plain file names only (no folders, no dot files), sizes that add up
 function unbundle(b) {
   if (b.length < 8 || b.toString("latin1", 0, 4) !== "VTPK") throw new Error("not a pack");
@@ -282,14 +305,18 @@ function unbundle(b) {
   if (at !== b.length) throw new Error("pack size doesn't add up");
   return out;
 }
+// Downloads a pack, or a newer version of one downloaded before (the old one stays until the new one is in place).
+// true once it's in.
 async function downloadPack(name) {
-  if (downloading || listPacks().includes(name)) return;
+  if (downloading || shipped(name)) return false;
   const job = downloading = { name, got: 0, size: 1 };   // claimed now, so a second press can't start another
   const dest = path.join(dlDir(), name), tmp = path.join(dlDir(), `.${name}.part`);
   let shown = 0;
   try {
     const entry = (await loadCatalog()).find((p) => p.name === name);
     if (!entry) throw new Error("not in the catalog");
+    const had = fs.existsSync(path.join(dest, "manifest.json"));
+    if (had && fromCatalog(name) === entry.sha256) return false;   // already this version
     job.size = entry.size; refreshTray();
     const bytes = await getBytes(new URL(entry.file, CATALOG).href, entry.size, (got) => { job.got = got; if (Date.now() - shown > 250) { shown = Date.now(); refreshTray(); } });
     if (bytes.length !== entry.size || crypto.createHash("sha256").update(bytes).digest("hex") !== entry.sha256) throw new Error("checksum doesn't match the catalog");
@@ -300,25 +327,35 @@ async function downloadPack(name) {
     if (m.name !== name) throw new Error("the pack inside has another name");
     const have = new Set(files.map(([f]) => f)), named = [...m.sections.flatMap((s) => Object.values(s.files)), ...(m.fills ?? [])];
     if (!named.every((f) => have.has(f))) throw new Error("the pack is missing files its manifest names");
-    fs.rmSync(dest, { recursive: true, force: true });
-    for (let k = 0; ; k++) {   // antivirus often holds new files for a moment on Windows
-      try { fs.renameSync(tmp, dest); break; } catch (err) { if (k >= 4 || err.code !== "EPERM") throw err; await new Promise((r) => setTimeout(r, 500)); }
-    }
+    fs.writeFileSync(path.join(tmp, SRC), entry.sha256);
+    const old = path.join(dlDir(), `.${name}.old`);
+    fs.rmSync(old, { recursive: true, force: true });
+    if (had) await move(dest, old); else fs.rmSync(dest, { recursive: true, force: true });
+    try { await move(tmp, dest); } catch (err) { if (had) fs.renameSync(old, dest); throw err; }
+    fs.rmSync(old, { recursive: true, force: true });
     packCache = null;
-    console.log(`pack download: ${name} ready (${(entry.size / 1e6).toFixed(1)} MB)`);
+    console.log(`pack ${had ? "update" : "download"}: ${name} ready (${(entry.size / 1e6).toFixed(1)} MB)`);
+    if (had && name === settings.pack) engine?.webContents.send("pack", name);   // playing it: hear the new version now
+    return true;
   } catch (e) {
     console.warn(`pack download: ${name} failed (${e.message})`);
     fs.rmSync(tmp, { recursive: true, force: true });
     notice = { text: `Couldn't download ${name}` };
+    return false;
   } finally { downloading = null; refreshTray(); }
 }
-// the widget's menu: catalog packs you don't have yet ([] when off, offline or not hosted)
+// the widget's menu: catalog packs you don't have yet, then downloaded ones with a newer version (update: true)
+// ([] when off, offline or not hosted)
 ipcMain.handle("widget:catalog", async (e) => {
   if (!fromWidget(e)) return [];
-  try { const have = new Set(listPacks()); return (await loadCatalog()).filter((p) => !have.has(p.name)).map(({ name, level, bpm, size }) => ({ name, level, bpm, size })); }
+  try {
+    const have = new Set(listPacks()), get = (await loadCatalog()).filter((p) => !have.has(p.name)).map(({ name, level, bpm, size }) => ({ name, level, bpm, size }));
+    return [...get, ...(await outdated()).map(({ name, size }) => ({ name, size, update: true }))];
+  }
   catch (err) { console.warn(`pack catalog: ${err.message}`); return []; }
 });
-ipcMain.on("widget:download", (e, name) => { if (fromWidget(e) && typeof name === "string" && PACK_NAME.test(name)) downloadPack(name); });
+ipcMain.on("widget:download", (e, name) => { if (fromWidget(e) && typeof name === "string" && PACK_NAME.test(name) && !listPacks().includes(name)) downloadPack(name); });
+ipcMain.on("widget:update", (e) => { if (fromWidget(e)) updatePacks(); });
 
 // Settings window: shows the tray's view model (pushed on every refreshTray) and calls actions by name.
 // Only the names below, each with its arguments checked here; nothing it sends is a path.
