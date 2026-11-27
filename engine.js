@@ -262,6 +262,11 @@ function makeInstruments(dest, context) {
     synthLead: new Tone.MonoSynth({ oscillator: { type: "fatsawtooth", count: 3, spread: 28 }, portamento: 0.03, filter: { Q: 1, type: "lowpass", rolloff: -24 },
       filterEnvelope: { attack: 0.02, decay: 0.4, sustain: 0.5, release: 0.4, baseFrequency: 700, octaves: 2.2 },
       envelope: { attack: 0.012, decay: 0.3, sustain: 0.75, release: 0.35 }, volume: -15, ...C }),
+    // synthwave's melody while it builds (manifest style.lead.build "warmsaw"): one warm saw, filtered down, with a wide
+    // chorus below. Not a supersaw. Volume measured to sit at the Rhodes lead's level.
+    warmSaw: new Tone.MonoSynth({ oscillator: { type: "sawtooth" }, portamento: 0.05, filter: { Q: 2, type: "lowpass", rolloff: -24 },
+      filterEnvelope: { attack: 0.08, decay: 0.6, sustain: 0.4, release: 0.6, baseFrequency: 600, octaves: 2 },
+      envelope: { attack: 0.04, decay: 0.4, sustain: 0.75, release: 0.6 }, volume: -25, ...C }),
     // the edit, read and failure hits in hard styles (manifest style.hits "synth"): a soft, dark saw stab instead of
     // vibraphone and kalimba, in the background: no click on the attack, not much brightness
     stab: new Tone.PolySynth({ voice: Tone.MonoSynth, options: { oscillator: { type: "sawtooth" }, filter: { Q: 1, type: "lowpass" },
@@ -300,6 +305,7 @@ function makeInstruments(dest, context) {
   const leadGain = new Tone.Gain({ gain: context ? 1 : 0, ...C }).connect(delay);
   inst.lead.connect(leadGain); inst.pianoLead?.connect(new Tone.Filter({ frequency: 3200, type: "lowpass", ...C }).connect(leadGain));
   inst.rhodesLead?.connect(leadGain); inst.grandLead?.connect(new Tone.Filter({ frequency: 5000, type: "lowpass", ...C }).connect(leadGain)); inst.synthLead.connect(new Tone.Chorus({ frequency: 1.2, delayTime: 3.5, depth: 0.6, wet: 0.5, ...C }).connect(leadGain).start());
+  inst.warmSaw.connect(new Tone.Chorus({ frequency: 0.8, delayTime: 4, depth: 0.6, wet: 0.6, spread: 180, ...C }).connect(leadGain).start());
   // style: the playing pack's manifest "style" (how these instruments behave in it), set when the pack or section changes
   return { inst, band, leadGain, delay, style: {}, ready: Promise.all([verb.ready, bandVerb.ready]) };
 }
@@ -330,10 +336,14 @@ function playPhrase(set, phrase, voice, t, e8, live, collect) {
 }
 
 let live = null;   // the live instrument set
-// the melody's instrument: style.lead.inst ("synth", "piano", "rhodes", "grand"; the older style.lead.synth / .piano flags still
-// work), falling back to the vibraphone lead when that instrument's samples are missing
-const LEADS = { synth: "synthLead", piano: "pianoLead", rhodes: "rhodesLead", grand: "grandLead" };
-const leadOf = (set) => { const l = set.style.lead ?? {}; return set.inst[LEADS[l.inst ?? (l.synth ? "synth" : l.piano ? "piano" : "")]] ?? set.inst.lead; };
+// the melody's instrument: style.lead.inst ("synth", "piano", "rhodes", "grand", "warmsaw"; the older style.lead.synth / .piano
+// flags still work), falling back to the vibraphone lead when that instrument's samples are missing. style.lead.build: another
+// instrument that takes the melody over while the music builds (synthwave: the Rhodes hands over to the warm saw).
+const LEADS = { synth: "synthLead", piano: "pianoLead", rhodes: "rhodesLead", grand: "grandLead", warmsaw: "warmSaw" };
+const leadOf = (set, building = false) => {
+  const l = set.style.lead ?? {}, base = set.inst[LEADS[l.inst ?? (l.synth ? "synth" : l.piano ? "piano" : "")]] ?? set.inst.lead;
+  return (building && set.inst[LEADS[l.build]]) || base;
+};
 // your typing's instrument and octave: style.typing "low" (low vibraphone), a pack keyboard ("rhodes", "grand"), else kalimba
 const keysOf = (set) => (set.style.typing === "low" ? [set.inst.keyLow, 3] : set.inst[`${set.style.typing}Key`] ? [set.inst[`${set.style.typing}Key`], 4] : [set.inst.key, 4]);
 
@@ -366,13 +376,15 @@ function initHits(dest, manifest) {
   // The DJ's melody: the current motif on a two-bar loop, phrased in fours and fitted to the section's chords.
   Tone.getTransport().scheduleRepeat((time) => {
     if (!motif) return;
-    const tick = tick16(time), n = motif.find((x) => x.step === tick % 32);
+    const tick = tick16(time);
+    if (tick % 32 === 0) live.building = lastMood?.vibe === "build";   // the build lead takes over (or hands back) at the loop's start
+    const n = motif.find((x) => x.step === tick % 32);
     if (!n) return;
     time = swung(time, tick);
     const o = live.style.lead?.octave ?? 4, m = melodyNote(motif, n, Math.floor(tick / 32), o, sec && chordAt(sec.chords, (time - sec.start) / sec.len));
     if (m === null) return;
     const dur = n.len * Tone.Time("16n").toSeconds(), vel = humanVel(n.step % 4 ? 0.5 : 0.68);   // accents on the beat
-    if (playBuiltin()) leadOf(live).triggerAttackRelease(humanMidi(m), dur, humanAt(time), vel);
+    if (playBuiltin()) leadOf(live, live.building).triggerAttackRelease(humanMidi(m), dur, humanAt(time), vel);
     sendNote(CH_MELODY, m, dur, time, vel);
   }, "16n");
 }
@@ -944,7 +956,7 @@ async function renderArrangement(job, stems) {
         const o = set.style.lead?.octave ?? 4, lv = vel * (set.style.lead?.level ?? 1);
         const note = melodyNote(songMotif, n, rep, o, chordAt(m.sections[i].chords, (at - s.start) / s.len));
         if (note === null) continue;
-        leadOf(set).triggerAttackRelease(humanMidi(note), dur, humanAt(at), humanVel(lv));
+        leadOf(set, role === "flow" || role === "breakthrough").triggerAttackRelease(humanMidi(note), dur, humanAt(at), humanVel(lv));
         notes.push({ ch: 8, note, t: at, dur, vel: lv });
       }
     }

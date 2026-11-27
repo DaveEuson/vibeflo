@@ -915,7 +915,7 @@ const PACKS = [
   },
   {
     name: "synthwave", level: 1, home: "A", bpm: 100, bars: 8, sections: SYNTH_SECTIONS, bright: DNB_HARD_BRIGHT, relative: true, make: synthwaveSection, pump: 0.35, fill: { vel: 0.9, crash: 0.35 },
-    style: { lead: { inst: "rhodes", octave: 4, level: 0.7 }, hits: "synth", bells: "ep" },
+    style: { lead: { inst: "rhodes", build: "warmsaw", octave: 4, level: 0.7 }, hits: "synth", bells: "ep" },   // the Rhodes, handing over to a warm saw as it builds
     layers: {
       ambient: { explore: [0.8, 0.6], build: [0.5, 0.4], resolve: [0.6, 0.6] },
       keys: { explore: [0.25, 0.6], build: [0.7, 0.9], resolve: [0.1, 0.1] },
