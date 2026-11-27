@@ -228,10 +228,10 @@ function renderMix(seed = Math.floor(Math.random() * 2 ** 31)) {
 }
 
 // ---- More packs: a catalog (packs.json: [{ name, level, bpm, size, sha256, file }]) with one .vtpack file per pack
-// beside it (scripts/publish-packs.js makes both). CATALOG stays empty until the packs are hosted; VIBEFLO_CATALOG
+// beside it (scripts/publish-packs.js makes both). CATALOG is the public vibeflo-packs repo's latest release; VIBEFLO_CATALOG
 // points it elsewhere (a file: URL for testing; anything else must be https). Nothing is fetched while
 // settings.packCatalog is off, and a pack downloads only when you press its button.
-const CATALOG = process.env.VIBEFLO_CATALOG ?? "";
+const CATALOG = process.env.VIBEFLO_CATALOG ?? "https://github.com/DaveEuson/vibeflo-packs/releases/latest/download/packs.json";   // the public packs repo's newest release
 const PACK_FILE = /^[\w-]+\.vtpack$/, MAX_PACK = 200 * 1024 * 1024;
 let catalog = null, catalogAt = 0, catalogFailedAt = 0, downloading = null;   // downloading: { name, got, size }
 // bytes from an https (or, for tests, file) URL, at most max; onProgress(bytesSoFar) while it arrives
