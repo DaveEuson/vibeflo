@@ -33,7 +33,7 @@ function ownMixRow(s) {
 
 // Mixer: one slider per live group, 0-200%. Shares the volume slider's drag handling (the window rebuilds on each push).
 const MIXER = [["music", "Music", "the loops"], ["typing", "Your typing", null], ["hits", "Claude's hits", "reads, edits, commands, results"], ["melody", "Melody", null],
-  ["band", "Other sessions", "the band voices"], ["bass", "Bass", "drum & bass only: its own layer"], ["chops", "Vocal chops", "needs Live vocal chops on"]];
+  ["band", "Other sessions", "the band voices"], ["bass", "Bass", "drum & bass and bass music: their own bass layer"], ["chops", "Vocal chops", "needs Live vocal chops on"]];
 function mixRow(key, label, sub, v) {
   const r = el("input", { id: `mix-${key}`, type: "range", min: 0, max: 200, step: 5, value: Math.round(v * 100), ariaLabel: label });
   const t = el("span", { textContent: `${Math.round(v * 100)}%` });

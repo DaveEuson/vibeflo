@@ -409,34 +409,54 @@ function wobble(f, dur, rate, vel = 1) {
   };
 }
 
+// Bass music lives on its bass: a wobble whose speed changes inside the phrase (quarters, eighths, triplets, sixteenths)
+// with octave and fifth jumps, ducked by every kick. Per section, two bars of [step, length, wobbles per beat, interval].
+const BASS_SEQ = [
+  [[[0, 6, 2, 0], [6, 2, 4, 0], [8, 8, 1, 0]], [[0, 4, 2, 0], [4, 4, 3, 0], [8, 4, 2, 12], [12, 4, 4, 0]]],
+  [[[0, 8, 1, 0], [8, 4, 4, 0], [12, 4, 2, 7]], [[0, 3, 4, 0], [3, 3, 4, 0], [6, 2, 2, 12], [8, 8, 3, 0]]],
+  [[[0, 4, 4, 0], [4, 4, 2, 0], [8, 6, 1, 0], [14, 2, 4, 12]], [[0, 8, 3, 0], [8, 8, 2, 0]]],
+  [[[0, 2, 4, 0], [2, 2, 4, 12], [4, 4, 2, 0], [8, 8, 4, 0]], [[0, 6, 1, 0], [6, 2, 4, 7], [8, 4, 3, 0], [12, 4, 4, 0]]],
+];
+// the wobble, a little driven so it growls (not clipped: tanh on a lowpassed signal)
+const growl = (f, dur, rate, vel) => { const w = wobble(f, dur, rate, 1); return (t) => vel * Math.tanh(1.6 * w(t)) / Math.tanh(1.6); };
+// a producer's sidechain: the bass dips on each kick and swells back
+function duck(b, times, depth = 0.7, tau = 0.09) {
+  const ks = times.map((t) => Math.round(t * SR)).sort((x, y) => x - y);
+  let k = -1;
+  for (let i = 0; i < b.length; i++) {
+    while (k + 1 < ks.length && ks[k + 1] <= i) k++;
+    if (k >= 0) b[i] *= 1 - depth * Math.exp(-(i - ks[k]) / SR / tau);
+  }
+  return b;
+}
+// a noise riser into the next phrase: filtered noise swelling and opening up over `dur`
+const riser = (dur, vel) => { let lp = 0; return (t) => { const x = t / dur, a = 1 - Math.exp(-TAU * (300 + 5000 * x * x) / SR); lp += a * (rnd() - lp); return vel * lp * x * x; }; };
 function bassSection(CH, v) {
-  const L = loop(140, 8), B = L.beat, step = (s) => s * B / 4;
-  const ambient = ambientPad(L, CH, 1600, v);
+  const L = loop(140, 8), B = L.beat, step = (s) => s * B / 4, seg = 8 * B;
+  const ambient = ambientPad(L, CH, 1100, v, false);   // a low, dark bed for the intro
 
+  // keys: string swells under the drop, an organ stab only where a phrase turns, a riser into the next one
   const keys = L.buf();
+  CH.forEach((c, i) => c.slice(1, 4).forEach((m) => L.voice(keys, i * seg, seg + 2, strings(m - 12, seg + 2, 0.5))));
   for (let bar = 0; bar < 8; bar++) {
     const c = CH[bar >> 1], t0 = bar * 4 * B;
-    for (const s of bar % 2 ? [6, 14] : [14]) for (const m of c.slice(1)) L.voice(keys, t0 + step(s), 0.25, organStab(m, 0.25, 0.65));
-    if (v >= 2 && bar % 4 === 3) c.slice(1).forEach((m, k) => L.voice(keys, t0 + step(8 + 2 * k), B / 2, kalimba(m + 12, 0.4)));
+    if (bar % 4 === 3) { for (const m of c.slice(1)) L.voice(keys, t0 + step(14), 0.3, organStab(m, 0.3, 0.6)); L.voice(keys, t0, 4 * B, riser(4 * B, 0.25)); }
   }
-  lowpass(keys, 2200);
+  lowpass(keys, 1800);
 
-  const beat = L.buf(), bass = L.buf();
+  const beat = L.buf(), bass = L.buf(), kicks = [];
   for (let bar = 0; bar < 8; bar++) {
-    const t0 = bar * 4 * B;
-    for (const s of BASS_KICKS[v][(bar + ALT) % 2]) L.voice(beat, t0 + step(s), 0.6, kickK(1, { ratio: 0.9, dur: 0.45, real: 0.6, syn: [160, 45, 0.25, 1] }));   // bass: a long, heavy sub under a drum thump
+    const t0 = bar * 4 * B, c = CH[bar >> 1], root = c[0] < 40 ? c[0] + 12 : c[0];
+    for (const s of BASS_KICKS[v][(bar + ALT) % 2]) { L.voice(beat, t0 + step(s), 0.6, kickK(1, { ratio: 0.9, dur: 0.45, real: 0.6, syn: [160, 45, 0.25, 1] })); kicks.push(t0 + step(s)); }
     L.voice(beat, t0 + step(8), 0.6, kitSnare("mid", 1));
     L.voice(beat, t0 + step(8), 0.45, clapS(0.4));
     for (let s = 0; s < 16; s += 2) L.voice(beat, t0 + step(s), 0.2, hat(s % 4 ? 0.4 : 0.6));
     if (bar % 4 === 3) for (let k = 0; k < 6; k++) L.voice(beat, t0 + step(12) + k * B / 6, 0.12, hat(0.4));   // triplet hat roll
+    for (const [s, len, per, iv] of BASS_SEQ[v][(bar + ALT) % 2]) L.voice(bass, t0 + step(s), step(len), growl(hz(root + iv), step(len), per / B, 0.75));
   }
-  CH.forEach((c, i) => {   // one wobble note per chord (2 bars); LFO rate from the section's division
-    const dur = 8 * B;
-    L.voice(bass, i * dur, dur, wobble(hz(c[0] < 40 ? c[0] + 12 : c[0]), dur, BASS_WOB[v] / (2 * B), 0.7));
-  });
-  mixInto(beat, lowpass(bass, 2600), 1.2);
+  duck(lowpass(bass, 3000), kicks);
 
-  return { ambient, keys, beat, resolve: resolveLayer(L, CH, v) };
+  return { ambient, keys, beat, bass, resolve: resolveLayer(L, CH, v, true) };
 }
 
 // ---- drum & bass / jungle: 174 BPM, 16 bars. Two-step and broken beats, reese + sub, liquid keys ----
@@ -660,24 +680,53 @@ function neoSection(CH, v) {
 const SYNTH_SECTIONS = [[DK.Dm, DK.Bb, DK.F, DK.C5], [DK.Gm, DK.Eb, DK.Bb, DK.A5], [DK.Dm, DK.F, DK.Gm, DK.A5], [DK.Bb, DK.F, DK.Gm, DK.Dm]];
 const SYNTH_ARP = [[0, 1, 2, 3, 2, 1, 3, 2, 0, 1, 2, 3, 2, 1, 3, 2], [3, 2, 1, 0, 1, 2, 0, 1, 3, 2, 1, 0, 1, 2, 0, 1], [0, 2, 1, 3, 0, 2, 1, 3, 0, 2, 1, 3, 2, 3, 1, 2], [0, 1, 2, 1, 3, 2, 1, 2, 0, 1, 2, 1, 3, 2, 3, 2]];
 const gate = (vel, len = 0.17) => { let lp = 0; return (t) => { const n = rnd(); lp += 0.5 * (n - lp); return vel * (n - lp) * (t < len ? 1 : 0) * Math.min(1, t / 0.002) * Math.exp(-t / 0.2); }; };   // gated-reverb snare tail
+// An analogue-style saw (band-limited with polyBLEP, so it doesn't fizz) and a poly pad of five detuned ones per note,
+// warmed by a lowpass and widened by chorus: the lush pad synthwave is built on.
+function blepSaw(f) {
+  let ph = (rnd() + 1) / 2;
+  const dt = f / SR;
+  return () => {
+    ph += dt; if (ph >= 1) ph -= 1;
+    let y = 2 * ph - 1;
+    if (ph < dt) { const x = ph / dt; y -= x + x - x * x - 1; } else if (ph > 1 - dt) { const x = (ph - 1) / dt; y -= x * x + x + x + 1; }
+    return y;
+  };
+}
+const analogPad = (f, dur, vel = 1) => {
+  const vs = [-14, -6, 0, 6, 14].map((c) => blepSaw(f * 2 ** (c / 1200)));
+  return (t) => { let y = 0; for (const s of vs) y += s(); return vel * y / 5 * Math.min(1, t / 0.6) * fade(t, dur, 1.2); };
+};
+// chorus: the signal plus a copy through a slowly wobbling 8-14 ms delay
+function chorus(b, rate = 0.5, mix = 0.5) {
+  const out = new Float32Array(b.length);
+  for (let i = 0; i < b.length; i++) {
+    const p = i - SR * (0.011 + 0.003 * Math.sin(TAU * rate * i / SR)), k = Math.floor(p), f = p - k;
+    out[i] = b[i] * (1 - mix) + (k < 0 ? 0 : b[k] * (1 - f) + (b[k + 1] ?? 0) * f) * mix;
+  }
+  b.set(out);
+  return b;
+}
 function synthwaveSection(CH, v) {
-  const L = loop(100, 8), B = L.beat, st = (s) => s * B / 4;
-  const ambient = ambientPad(L, CH, 2800, v, false);
+  const L = loop(100, 8), B = L.beat, st = (s) => s * B / 4, seg = 8 * B;
+  const ambient = L.buf();
+  CH.forEach((c, i) => c.slice(1).forEach((m) => L.voice(ambient, i * seg, seg + 2.5, analogPad(hz(m), seg + 2.5, 0.5))));
+  chorus(lowpass(lowpass(ambient, 2600), 3400), 0.45, 0.5);
   const keys = L.buf();
   for (let bar = 0; bar < 8; bar++) {
     const c = CH[bar >> 1], t0 = bar * 4 * B, pat = SYNTH_ARP[(v + ALT * (bar % 2)) % 4];
     pat.forEach((idx, s) => { const f = sawish(hz(c[1 + idx] + 12), 0.5, 0.16, 12), g = s % 4 ? 0.7 : 1; L.voice(keys, t0 + st(s), 0.5, (t) => g * f(t)); });
   }
   lowpass(keys, 4500); echo(keys, B * 0.75, 0.42, 2800);
-  const beat = L.buf(), bass = L.buf();
+  const beat = L.buf(), bass = L.buf(), snr = L.buf();
   for (let bar = 0; bar < 8; bar++) {
     const c = CH[bar >> 1], t0 = bar * 4 * B, root = hz(c[0]);
     for (const q of [0, 2]) L.voice(beat, t0 + q * B, 0.5, kick(110, 48, 0.2, 0.95));
     if (bar % 2) L.voice(beat, t0 + st(14), 0.5, kick(110, 48, 0.2, 0.7));   // a pickup into the next bar
-    for (const q of [1, 3]) { L.voice(beat, t0 + q * B, 0.5, snareS(0.9)); L.voice(beat, t0 + q * B, 0.5, clapS(0.5)); L.voice(beat, t0 + q * B, 0.3, gate(0.5)); }
+    for (const q of [1, 3]) { L.voice(snr, t0 + q * B, 0.5, snareS(0.9)); L.voice(snr, t0 + q * B, 0.5, clapS(0.5)); L.voice(snr, t0 + q * B, 0.3, gate(0.5)); }
     for (const s of v >= 2 ? [0, 2, 4, 6, 8, 10, 12, 14] : [2, 6, 10, 14]) L.voice(beat, t0 + st(s), 0.2, hat(s % 4 ? 0.6 : 0.4));
     for (let e = 0; e < 8; e++) L.voice(bass, t0 + e * B / 2, B / 2, sawish(root * (e % 4 === 3 ? 2 : 1), B / 2, 0.22, 6));
   }
+  mixInto(beat, reverb(snr, 0.55, 0.88), 1);   // the 80s snare: a big room on the snare alone
   mixInto(beat, lowpass(bass, 650), 1.1); lowpass(beat, 9000);
   return { ambient, keys, beat, resolve: resolveLayer(L, CH, v, true) };
 }
@@ -793,9 +842,10 @@ const PACKS = [
   {
     name: "bass", level: 1, home: "F", style: { lead: { inst: "piano" }, hits: "synth" }, bpm: 140, bars: 8, sections: BASS_SECTIONS, make: bassSection, pump: 0.4, fill: { vel: 0.9, crash: 0.35 },
     layers: {
-      ambient: { explore: [0.9, 0.6], build: [0.45, 0.3], resolve: [0.6, 0.6] },
-      keys: { explore: [0.15, 0.5], build: [0.5, 0.75] },
-      beat: { explore: [0, 0.2], build: [0.45, 1] },
+      ambient: { explore: [0.9, 0.6], build: [0.4, 0.25], resolve: [0.6, 0.6] },
+      keys: { explore: [0.2, 0.5], build: [0.5, 0.7] },
+      beat: { explore: [0, 0.25], build: [0.55, 1] },
+      bass: { explore: [0.15, 0.45], build: [0.6, 0.85] },   // the star of the pack
       resolve: { resolve: [0.9, 0.9] },
     },
   },
