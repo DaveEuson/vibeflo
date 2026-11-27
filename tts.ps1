@@ -8,7 +8,7 @@ $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
 try {
   if ($List) { $s.GetInstalledVoices() | Where-Object Enabled | ForEach-Object { $_.VoiceInfo.Name }; return }
   if ($Voice) { try { $s.SelectVoice($Voice) } catch { } }   # gone since it was picked: the default speaks instead
-  foreach ($l in (Get-Content -Raw -Encoding UTF8 $Job | ConvertFrom-Json)) {
+  foreach ($l in (Get-Content -LiteralPath $Job -Raw -Encoding UTF8 | ConvertFrom-Json)) {
     $s.Rate = [int]$l.rate
     $s.SetOutputToWaveFile([string]$l.out)
     $s.Speak([string]$l.text)

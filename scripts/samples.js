@@ -15,13 +15,19 @@ function loadWav(file) {
   let o = 12, fmt = null, data = null;
   while (o + 8 <= b.length) {
     const id = b.toString("latin1", o, o + 4), n = b.readUInt32LE(o + 4);
-    if (id === "fmt ") fmt = { tag: b.readUInt16LE(o + 8), ch: b.readUInt16LE(o + 10), sr: b.readUInt32LE(o + 12), bits: b.readUInt16LE(o + 22) };
-    if (id === "data") { data = b.subarray(o + 8, o + 8 + n); break; }
+    if (id === "fmt ") {
+      fmt = { tag: b.readUInt16LE(o + 8), ch: b.readUInt16LE(o + 10), sr: b.readUInt32LE(o + 12), bits: b.readUInt16LE(o + 22) };
+      if (fmt.tag === 0xfffe && n >= 40) fmt.tag = b.readUInt16LE(o + 32);   // WAVE_FORMAT_EXTENSIBLE: the real format is in its sub-format GUID
+    }
+    if (id === "data") data = b.subarray(o + 8, o + 8 + n);   // keep going: fmt may come after data
+    if (fmt && data) break;
     o += 8 + n + (n & 1);
   }
   if (!fmt || !data) throw new Error(`${file}: not a WAV`);
   const bps = fmt.bits / 8, frames = Math.floor(data.length / (bps * fmt.ch)), mono = new Float32Array(frames);
-  const read = fmt.tag === 3 ? (i) => data.readFloatLE(i) : bps === 3 ? (i) => data.readIntLE(i, 3) / 8388608 : (i) => data.readInt16LE(i) / 32768;
+  if (![1, 3].includes(fmt.tag) || ![8, 16, 24, 32].includes(fmt.bits) || (fmt.tag === 3 && fmt.bits !== 32)) throw new Error(`${file}: unsupported WAV (format ${fmt.tag}, ${fmt.bits}-bit)`);
+  const read = fmt.tag === 3 ? (i) => data.readFloatLE(i) : bps === 4 ? (i) => data.readInt32LE(i) / 2147483648
+    : bps === 3 ? (i) => data.readIntLE(i, 3) / 8388608 : bps === 2 ? (i) => data.readInt16LE(i) / 32768 : (i) => (data[i] - 128) / 128;
   for (let f = 0; f < frames; f++) { let s = 0; for (let c = 0; c < fmt.ch; c++) s += read((f * fmt.ch + c) * bps); mono[f] = s / fmt.ch; }
   if (fmt.sr === SR) return mono;
   const out = new Float32Array(Math.floor(frames * SR / fmt.sr)), r = fmt.sr / SR;   // linear resample
@@ -37,7 +43,8 @@ function load(name, only = /./) {
     const m = /_([A-G]#?)(\d)_/.exec(f);
     return { midi: m ? 12 * (+m[2] + 1) + NOTE[m[1]] : null, data: loadWav(path.join(dirOf(name), f)) };
   });
-  // one gain for the whole set, so the loudest take peaks at 1 (keeps the takes' own differences)
+  // one gain for the whole set, so its loudest take peaks at 1 (keeps differences between its takes). A filtered set (one
+  // velocity layer, say) gets its own gain: layers come out equally loud and the caller's vel sets the strength.
   let peak = 0;
   for (const s of set) for (const v of s.data) peak = Math.max(peak, Math.abs(v));
   for (const s of set) for (let i = 0; i < s.data.length; i++) s.data[i] /= peak || 1;

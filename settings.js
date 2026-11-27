@@ -86,7 +86,7 @@ function render(s) {
     section("Songs and vocals",
       toggle("autoSong", "Make your set after each session", null, s.autoSong, (v) => act("setExtra", "autoSong", v)),
       toggle("lyrics", "Lyrics in session songs", "from your prompts and Claude's replies; check them before sharing", s.lyrics, (v) => act("setExtra", "lyrics", v)),
-      toggle("lyricsClaude", "Claude writes the lyrics", "sends the key words to Claude; off: made on this computer", s.lyricsClaude, (v) => act("setExtra", "lyricsClaude", v), s.lyrics),
+      toggle("lyricsClaude", "Claude writes the words", "for session-song lyrics and call and response: sends words from your messages and Claude's replies to Claude (claude -p); off: made on this computer", s.lyricsClaude, (v) => act("setExtra", "lyricsClaude", v), s.lyrics || s.callResponse),
       toggle("vocals", "Sing the lyrics", "your computer's voice, in the song and its FL export", s.vocals, (v) => act("setExtra", "vocals", v), s.lyrics),
       toggle("liveVocals", "Live vocal chops", "faint words from your prompt, spoken as you work", s.liveVocals, (v) => act("setExtra", "liveVocals", v)),
       toggle("callResponse", "Call and response", "a line for your prompt, an answer from Claude's reply", s.callResponse, (v) => act("setExtra", "callResponse", v), s.liveVocals),

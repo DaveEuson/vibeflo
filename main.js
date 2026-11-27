@@ -126,13 +126,21 @@ function packStep(dir) {
 }
 
 function loadSettings() {
+  const mix = settings.mix, sound = settings.sound;   // the defaults, before a saved file replaces them
   try { Object.assign(settings, JSON.parse(fs.readFileSync(settingsFile, "utf8"))); } catch {}
+  settings.mix = { ...mix, ...(settings.mix && typeof settings.mix === "object" ? settings.mix : {}) };   // a key added since the file was saved keeps its default
+  settings.sound = { ...sound, ...(settings.sound && typeof settings.sound === "object" ? settings.sound : {}) };
   if (!settings.projectPacks || typeof settings.projectPacks !== "object") settings.projectPacks = {};
   if (!packs().some((p) => p.name === settings.pack)) settings.pack = packs().find((p) => p.name === "lofi")?.name ?? packs()[0]?.name ?? "lofi";
 }
-function saveSettings() {   // tmp + rename, so a crash mid-write never leaves a broken file
-  fs.writeFileSync(settingsFile + ".tmp", JSON.stringify(settings, null, 2));
-  fs.renameSync(settingsFile + ".tmp", settingsFile);
+function saveSettings(retry = true) {   // tmp + rename, so a crash mid-write never leaves a broken file
+  try {
+    fs.writeFileSync(settingsFile + ".tmp", JSON.stringify(settings, null, 2));
+    fs.renameSync(settingsFile + ".tmp", settingsFile);
+  } catch (e) {
+    if (retry) setTimeout(() => saveSettings(false), 500);   // held by antivirus or the indexer: once more shortly
+    else console.warn(`settings: couldn't save (${e.message})`);
+  }
 }
 
 // Last check-in answers set the baseline; with none ever given, the local clock does.
@@ -197,15 +205,21 @@ function renderMix(seed = Math.floor(Math.random() * 2 ** 31)) {
   fs.rmSync(tmp, { recursive: true, force: true });
   const child = fork(GEN, [...listPacks(), "--seed", String(seed), "--out", tmp], { stdio: ["ignore", "pipe", "pipe", "ipc"] });   // only the packs you have
   try { os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW); } catch {}
-  mixJob = { child, done: 0, total: listPacks().length };
+  const job = mixJob = { child, done: 0, total: listPacks().length };
   console.log(`own mix: rendering (seed ${seed})`);
-  child.stdout.on("data", (d) => { mixJob.done += (String(d).match(/^wrote /gm) ?? []).length; refreshTray(); });
+  child.stdout.on("data", (d) => { job.done += (String(d).match(/^wrote /gm) ?? []).length; refreshTray(); });
   child.stderr.on("data", (d) => console.warn(`own mix: ${String(d).trim()}`));
-  child.on("exit", (code) => {
+  child.on("close", (code) => {   // close, not exit: stdout has drained by then
     mixJob = null;
     if (code !== 0) { console.warn(`own mix: render stopped (exit ${code}); the music stays as it was`); fs.rmSync(tmp, { recursive: true, force: true }); refreshTray(); return; }
-    fs.rmSync(ownDir(), { recursive: true, force: true });
-    fs.renameSync(tmp, ownDir());
+    try {   // the old mix stays until the new one is in place
+      if (!fs.existsSync(tmp)) throw new Error("nothing was rendered");
+      const old = ownDir() + ".old";
+      fs.rmSync(old, { recursive: true, force: true });
+      if (fs.existsSync(ownDir())) fs.renameSync(ownDir(), old);
+      fs.renameSync(tmp, ownDir());
+      fs.rmSync(old, { recursive: true, force: true });
+    } catch (e) { console.warn(`own mix: couldn't swap in the new loops (${e.message}); trying again next launch`); refreshTray(); return; }
     settings.ownSeed = seed; settings.ownStamp = stamp; saveSettings();
     console.log("own mix: ready");
     if (settings.ownMix) engine?.webContents.send("pack", settings.pack);
@@ -423,10 +437,13 @@ const songsDir = () => path.join(app.getPath("music"), "Vibeflo");
 // Renamed from VibeTunes: move the old songs folder once (a rename, nothing deleted), if there's no new one yet
 function moveOldSongs() {
   const old = path.join(app.getPath("music"), "VibeTunes");
-  if (fs.existsSync(old) && !fs.existsSync(songsDir())) {
-    try { fs.renameSync(old, songsDir()); console.log(`songs: moved ${old} to ${songsDir()}`); }
-    catch (e) { console.warn(`songs: couldn't move ${old} (${e.message}); new songs go to ${songsDir()}`); }
-  }
+  if (!fs.existsSync(old)) return;
+  try {
+    if (!fs.existsSync(songsDir())) { fs.renameSync(old, songsDir()); console.log(`songs: moved ${old} to ${songsDir()}`); return; }
+    // both exist (an earlier move failed, say a song was open): move what's left, never over a file of the same name
+    for (const f of fs.readdirSync(old)) if (!fs.existsSync(path.join(songsDir(), f))) fs.renameSync(path.join(old, f), path.join(songsDir(), f));
+    if (!fs.readdirSync(old).length) fs.rmdirSync(old);
+  } catch (e) { console.warn(`songs: couldn't move ${old} (${e.message}); trying again next launch`); }
 }
 const SONG_MIN_ACTIVE_S = 10 * 60;   // a block needs this much music time before it gets a song of its own
 const stamp = (t) => { const d = new Date(t), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`; };
@@ -630,16 +647,29 @@ async function chop(text, gap = CHOP_GAP_MS) {
   finally { chopBusy = false; }
 }
 
+// A hook payload we act on: an object whose known fields have the types Claude Code sends. The transcript path must
+// be a local .jsonl file (never a network path: reading one would make Windows send your credentials to that host).
+const STRING_FIELDS = ["session_id", "cwd", "transcript_path", "hook_event_name", "tool_name", "tool_use_id", "agent_id", "notification_type"];
+function wellFormed(p) {
+  if (!p || typeof p !== "object" || Array.isArray(p)) return false;
+  if (STRING_FIELDS.some((k) => p[k] !== undefined && typeof p[k] !== "string")) return false;
+  const t = p.transcript_path;
+  if (t !== undefined && (!path.isAbsolute(t) || /^[\\/]{2}/.test(t) || !t.toLowerCase().endsWith(".jsonl"))) delete p.transcript_path;
+  return true;
+}
+
 function startServer() {
   const server = http.createServer((req, res) => {
     // Host check blocks web pages (DNS rebinding) from posting fake events.
-    if (req.method !== "POST" || req.url !== "/hook" || !HOSTS.has(req.headers.host)) { res.writeHead(404).end(); return; }
+    // Host check blocks DNS rebinding; browsers send Origin on every POST (even no-cors), Claude Code never does.
+    if (req.method !== "POST" || req.url !== "/hook" || !HOSTS.has(req.headers.host) || req.headers.origin !== undefined) { res.writeHead(404).end(); return; }
     const chunks = []; let size = 0;
     req.on("data", (c) => { size += c.length; if (size <= MAX_BODY) chunks.push(c); });
     req.on("end", () => {
       res.writeHead(200).end();   // empty 2xx = no-op for Claude Code; never add context or decisions
       if (size > MAX_BODY) return;
       let p; try { p = JSON.parse(Buffer.concat(chunks)); } catch { return; }
+      if (!wellFormed(p)) return;
       if (typeof p.cwd === "string" && path.resolve(p.cwd).toLowerCase() === lyricsCwd().toLowerCase()) return;   // our own lyrics call, not you working
       logPayload(p);
       if (settings.coach) coach.onHook(p);   // frustration signals; reads the prompt text in memory only
@@ -813,7 +843,7 @@ ipcMain.handle("song:save", async (e, { title, bytes, summary, timeline }) => {
 let flJob = null;
 const stemFile = (index, name) => `${String(index).padStart(2, "0")} ${safeName(String(name))}.wav`;
 ipcMain.handle("fl:stem", (e, { index, name, data, sampleRate }) => {
-  if (!fromEngine(e) || !flJob) return false;
+  if (!fromEngine(e) || !flJob || !Number.isInteger(index) || index < 0 || index > 99) return false;
   flexport.writeWav(path.join(flJob.folder, stemFile(index, name)), data, sampleRate);
   return true;
 });
@@ -890,7 +920,8 @@ const actions = {
   forgetProjectStyle() { if (leadCwd()) { delete settings.projectPacks[leadCwd()]; saveSettings(); refreshTray(); } },
   setAutoLevel(v) { settings.autoLevel = v; saveSettings(); refreshTray(); },
   // Extras: on/off switches for everything beyond the soundtrack itself.
-  setExtra(key, v) { if (["coach", "autoSong", "mascot", "modelIntensity", "lyrics", "lyricsClaude", "vocals", "liveVocals", "callResponse"].includes(key)) { settings[key] = v; saveSettings(); push(); refreshTray(); } },
+  setExtra(key, v) { if (key === "lyrics" && !v && settings.lastSong) settings.lastSong.lyrics = null;   // the lines made from your words don't outlive the switch
+    if (["coach", "autoSong", "mascot", "modelIntensity", "lyrics", "lyricsClaude", "vocals", "liveVocals", "callResponse"].includes(key)) { settings[key] = v; saveSettings(); push(); refreshTray(); } },
   // Settings: optional MIDI out to your own synths, and which audio device plays the built-in sound.
   // Sound options. key: melody | typing | mood | shuffle | fills; anything unknown is ignored.
   setSound(key, v) {
@@ -915,10 +946,16 @@ const actions = {
   // Record what you hear to an MP3 (silent and muted stretches are skipped). Not remembered across restarts.
   setRecording(on) {
     if (on && !recStream) {
-      fs.mkdirSync(songsDir(), { recursive: true });
+      try { fs.mkdirSync(songsDir(), { recursive: true }); }
+      catch (e) { console.warn(`recording: can't write to ${songsDir()} (${e.message})`); notice = { text: "Couldn't start recording" }; refreshTray(); return; }
       recFile = freePath(safeName(`Vibeflo recording ${stamp(Date.now())}`));
-      recStream = fs.createWriteStream(recFile);
-      recStream.write(id3(`Vibeflo recording ${stamp(Date.now())}`));
+      const stream = recStream = fs.createWriteStream(recFile);
+      stream.on("error", (e) => {   // e.g. Windows' Controlled Folder Access, a full or offline OneDrive folder
+        console.warn(`recording: stopped (${e.message})`);
+        if (recStream === stream) { recStream = null; engine?.webContents.send("record", false); }
+        notice = { text: "Recording stopped: couldn't save" }; refreshTray();
+      });
+      stream.write(id3(`Vibeflo recording ${stamp(Date.now())}`));
       recBytes = 0;
       engine?.webContents.send("record", true);
     } else if (!on && recStream) engine?.webContents.send("record", false);   // the engine flushes, then sends record:end
@@ -966,7 +1003,7 @@ const actions = {
   quit: () => app.quit(),
 };
 ipcMain.on("checkin:done", (e, a) => { if (checkinWin && e.sender === checkinWin.webContents) finishCheckin(a); });
-ipcMain.on("widget:toggle", () => actions.togglePlay());
+ipcMain.on("widget:toggle", (e) => { if (fromWidget(e)) actions.togglePlay(); });
 const fromWidget = (e) => e.sender === widget?.webContents;
 // Chip buttons: "yes" (accept the suggestion / play the song) or "no" (dismiss).
 ipcMain.on("chip", (e, answer) => {
@@ -994,12 +1031,12 @@ ipcMain.on("widget:volume", (e, v, done) => {
 });
 ipcMain.on("sound:now", (e, picks) => { if (fromEngine(e)) { soundNow = picks && typeof picks === "object" ? { melody: String(picks.melody), typing: String(picks.typing), mood: String(picks.mood) } : null; refreshTray(); } });
 ipcMain.on("widget:lyrics", (e) => { if (fromWidget(e)) actions.setExtra("lyrics", !settings.lyrics); });
-ipcMain.on("widget:hide", () => actions.setWidget(false));
+ipcMain.on("widget:hide", (e) => { if (fromWidget(e)) actions.setWidget(false); });
 ipcMain.on("widget:settings", (e) => { if (fromWidget(e)) openSettings(); });
 ipcMain.handle("widget:menu", (e, px) => (fromWidget(e) ? widgetMenu(Number(px) || 0) : 0));
 ipcMain.on("widget:pack", (e, name) => { if (fromWidget(e) && typeof name === "string") actions.setPack(name); });
 ipcMain.on("widget:record", (e) => { if (fromWidget(e)) actions.setRecording(!recStream); });
-ipcMain.on("widget:ready", () => refreshTray());
+ipcMain.on("widget:ready", (e) => { if (fromWidget(e)) refreshTray(); });
 
 app.whenReady().then(async () => {
   if (!(await takeOver())) { console.log("The running Vibeflo didn't quit. Use Quit Vibeflo in its tray menu, then try again."); app.exit(1); return; }
@@ -1032,6 +1069,12 @@ app.whenReady().then(async () => {
     },
   });
   engine.webContents.on("console-message", (e) => console.log("[engine]", e.message));
+  // The engine page crashed (out of memory, a GPU or audio driver): bring the music back instead of going silent for good.
+  engine.webContents.on("render-process-gone", (e, d) => {
+    console.warn(`engine: gone (${d.reason}); reloading`);
+    engineReady = false; songBusy = false; songJob = null; flJob = null;
+    setTimeout(() => engine?.webContents.reload(), 1000);
+  });
   engine.loadFile("engine.html");
   startServer();
   startTyping();

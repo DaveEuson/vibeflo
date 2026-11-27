@@ -13,7 +13,8 @@ const opt = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? proces
 const SRC = opt("--packs", path.join(__dirname, "..", "packs")), OUT = opt("--out", path.join(__dirname, "..", "dist-packs"));
 
 function bundle(dir) {
-  const names = fs.readdirSync(dir).filter((f) => /\.(ogg|wav|json)$/.test(f)).sort();
+  const m = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+  const names = ["manifest.json", ...new Set([...m.sections.flatMap((s) => Object.values(s.files)), ...(m.fills ?? [])])];
   const bodies = names.map((f) => fs.readFileSync(path.join(dir, f)));
   const header = Buffer.from(JSON.stringify(names.map((name, i) => ({ name, size: bodies[i].length }))));
   const len = Buffer.alloc(4); len.writeUInt32LE(header.length);

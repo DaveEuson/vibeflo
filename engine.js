@@ -55,15 +55,16 @@ async function initMidi() {
 
 function selectPort(name) {
   midiWanted = name;
-  const next = (name && midiAccess && [...midiAccess.outputs.values()].find((o) => o.name === name)) || null;
+  const next = (name && midiAccess && [...midiAccess.outputs.values()].find((o) => o.name === name && o.state === "connected")) || null;
   if (next === midiOut) return;
-  panic();
-  midiOut = next;
+  const prev = midiOut;
+  midiOut = next;   // switch first: the old port may be gone, and its all-notes-off may throw
+  panic(prev);
   console.log(`midi: ${next ? `sending to ${next.name}` : name ? `waiting for ${name}` : "off"}`);
 }
 
-function panic() {   // all notes off on every channel, so nothing hangs when the port changes or the app closes
-  for (let ch = 0; ch < 16; ch++) midiOut?.send([0xb0 | ch, 123, 0]);
+function panic(port = midiOut) {   // all notes off on every channel, so nothing hangs when the port changes or the app closes
+  try { for (let ch = 0; ch < 16; ch++) port?.send([0xb0 | ch, 123, 0]); } catch {}   // an unplugged port throws
 }
 
 // AudioContext time -> performance.now() ms, so MIDI lands on the same beat as the audio.
@@ -76,8 +77,12 @@ function sendNote(ch, note, dur, at, vel) {
   if (!midiOut || !gate.active || outLevel === 0) return;
   const v = Math.max(1, Math.min(127, Math.round(127 * vel * outLevel * (gate.duck ? 0.3 : 1))));
   const on = msAt(at);
-  midiOut.send([0x90 | ch, note, v], on);
-  midiOut.send([0x80 | ch, note, 0], on + Tone.Time(dur).toSeconds() * 1000);
+  try {
+    midiOut.send([0x90 | ch, note, v], on);
+    midiOut.send([0x80 | ch, note, 0], on + Tone.Time(dur).toSeconds() * 1000);
+  } catch (e) {   // the port went away: stop sending (a throw here would stop the Transport's loops)
+    console.warn(`midi: ${midiOut.name} stopped (${e.message})`); midiOut = null;
+  }
 }
 
 const playBuiltin = () => !midiOut || builtin;
@@ -224,7 +229,7 @@ async function loadSamples() {
 // The hit instruments, built on a given Tone context: the live one, or an offline one when rendering a session song.
 function makeInstruments(dest, context) {
   const C = context ? { context } : {};   // never pass context: undefined (it would override Tone's default)
-  const poly = (voice, options) => new Tone.PolySynth({ voice, options, ...C });
+  const poly = (voice, options) => new Tone.PolySynth({ voice, options, maxPolyphony: context ? 512 : 32, ...C });   // offline: voices aren't freed while scheduling
   const sampler = (set, opts) => new Tone.Sampler({ urls: Object.fromEntries(Object.entries(set).map(([n, b]) => [n, new Tone.ToneAudioBuffer(b)])), ...opts, ...C });
   const verb = new Tone.Reverb({ decay: 3, wet: 0.3, ...C }).connect(dest);
   const delay = new Tone.FeedbackDelay({ delayTime: "8n.", feedback: 0.25, wet: 0.2, ...C }).connect(verb);
@@ -261,7 +266,7 @@ function makeInstruments(dest, context) {
     // vibraphone and kalimba, in the background: no click on the attack, not much brightness
     stab: new Tone.PolySynth({ voice: Tone.MonoSynth, options: { oscillator: { type: "sawtooth" }, filter: { Q: 1, type: "lowpass" },
       filterEnvelope: { attack: 0.01, decay: 0.15, sustain: 0, release: 0.15, baseFrequency: 260, octaves: 1.5 },
-      envelope: { attack: 0.012, decay: 0.22, sustain: 0, release: 0.15 } }, volume: -19, ...C }).connect(delay),
+      envelope: { attack: 0.012, decay: 0.22, sustain: 0, release: 0.15 } }, volume: -19, maxPolyphony: context ? 512 : 32, ...C }).connect(delay),
     // Claude's hits in drum & bass (manifest style.hits "tick"): no pitch at all, a soft band-passed noise tick on the beat
     tick: new Tone.NoiseSynth({ noise: { type: "pink" }, envelope: { attack: 0.004, decay: 0.09, sustain: 0 }, volume: -18, ...C })
       .connect(new Tone.Filter({ frequency: 1800, Q: 1.2, type: "bandpass", ...C }).connect(dest)),
@@ -532,7 +537,7 @@ function boundary(time) {
     pack = pending; pending = null; current = -1;
     transport.bpm.setValueAtTime(pack.manifest.bpm, time);
     setKey(pack.manifest);
-    old.bus.gain.setValueAtTime(1, time);
+    old.bus.gain.setValueAtTime(mix.music, time);
     old.bus.gain.linearRampToValueAtTime(0, time + 4);
     setTimeout(() => disposePack(old), 9000);
     // new layers ramp in from silence over RAMP seconds, starting at the boundary (ramps run on "now", so wait for it)
@@ -693,9 +698,10 @@ function songPlan(entries, startPack, project) {
 // Story staging: a breakthrough opens on the win stinger; the half bar before it drops out; a final commit
 // lands on the last two beats before the outro.
 function placeHits(set, s, m, commitIdx, collect) {
-  const e8 = 60 / m.bpm / 2, steps = Math.floor(s.len / e8), used = new Set();
-  const play = (kind, voice, step) => { const ph = PHRASES[kind]?.(); if (ph) playPhrase(set, ph, voice, s.start + step * e8, e8, false, collect); used.add(`${voice}:${step}`); };
-  if (s.role === "outro") { play("stop", 0, 4); return; }
+  const e8 = 60 / m.bpm / 2, steps = Math.floor(s.len / e8), used = new Set(), queue = [];
+  const play = (kind, voice, step) => { const ph = PHRASES[kind]?.(); if (ph) queue.push({ ph, voice, step }); used.add(`${voice}:${step}`); };
+  const flush = () => queue.sort((a, b) => a.step - b.step).forEach(({ ph, voice, step }) => playPhrase(set, ph, voice, s.start + step * e8, e8, false, collect));
+  if (s.role === "outro") { play("stop", 0, 4); flush(); return; }
   const last = s.dropout ? steps - 4 : steps;   // nothing in the dropout
   const hits = [];
   s.part.forEach((e, idx) => (e.h || []).forEach(([kind, voice]) => {
@@ -713,6 +719,7 @@ function placeHits(set, s, m, commitIdx, collect) {
     while (used.has(`${h.voice}:${step}`) && step < last - 1) step++;
     play(h.kind, h.voice, step);
   }
+  flush();
   let w = 5, notes = 0;
   const e16 = e8 / 2;
   s.part.forEach((e, idx) => {
@@ -722,8 +729,10 @@ function placeHits(set, s, m, commitIdx, collect) {
       w = Math.max(0, Math.min(10, w + [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)]));
       const at16 = s.start + (at + j) * e16, vel = 0.5 + Math.random() * 0.3;
       const [keys, o] = keysOf(set);
-      if (set.style.typing === "hat") set.inst.hat.triggerAttackRelease("32n", humanAt(at16), vel);
-      else keys.triggerAttackRelease(humanFreq(w, o), "16n", humanAt(at16), vel);
+      if (set.style.typing === "hat") {   // a noise source only takes start times that move forward
+        const when = humanAt(at16);
+        if (when - (set.inst.hat.lastAt ?? -1) >= 0.03) { set.inst.hat.lastAt = when; set.inst.hat.triggerAttackRelease("32n", when, vel); }
+      } else keys.triggerAttackRelease(humanFreq(w, o), "16n", humanAt(at16), vel);
       collect?.push({ ch: CH_KEYS, note: noteOf(w, o), t: at16, dur: e16, vel });
     }
   });
@@ -783,6 +792,7 @@ function sing(raw, { v, entry }, buf, at, slot, rootPc, bpm) {
   out.gain.setValueAtTime(v.level, at - pre);
   out.gain.setValueAtTime(v.level, at + slot - 0.08);
   out.gain.linearRampToValueAtTime(0, at + slot);
+  if (!(raw instanceof OfflineAudioContext)) setTimeout(() => { for (const n of [inp, dry, wet, out, d, fb]) n.disconnect(); }, (at + slot + 1 - raw.currentTime) * 1000);   // live: free it once it has played
 }
 async function placeVocals(vocals, parts, slices, packsData, dest, oc) {
   const C = { context: oc }, fx = {};
@@ -1043,10 +1053,15 @@ async function init() {
   transport.start();
   vt.onMood(apply);
   vt.onHit(hit);
-  vt.onSound((cfg) => { sound = { ...sound, ...cfg }; rolled = null; applySound(); vt.soundNow(null); });
+  vt.onSound((cfg) => {
+    const next = { ...sound, ...cfg }, changed = JSON.stringify(next) !== JSON.stringify(sound);   // resent with every mixer or output change
+    sound = next;
+    if (changed) { rolled = null; vt.soundNow(null); }
+    applySound();
+  });
   vt.onMix((m) => {
     mix = { ...mix, ...Object.fromEntries(Object.entries(m).filter(([k, v]) => k in mix && Number.isFinite(v)).map(([k, v]) => [k, Math.min(2, Math.max(0, v))])) };
-    pack?.bus.gain.rampTo(mix.music, 0.1); liveDest?.gain.rampTo(CHOP_LEVEL * mix.chops, 0.1);
+    pack?.bus.gain.rampTo(mix.music, 0.1); pending?.bus.gain.rampTo(mix.music, 0.1); liveDest?.gain.rampTo(CHOP_LEVEL * mix.chops, 0.1);
     if (lastMood) apply(lastMood);   // the melody's level follows the mood
   });
   vt.onShuffle(shuffleNow);

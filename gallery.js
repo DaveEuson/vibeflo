@@ -2,7 +2,7 @@
 // its id. The live music fades out while a song plays here (vt.galleryPlaying).
 const $ = (id) => document.getElementById(id);
 const player = $("player");
-let songs = [], playing = null;   // playing: the id of the song in the player
+let songs = [], playing = null;   // playing: the url of the song in the player (ids renumber after a delete)
 const lengths = {};                 // by file URL: read once
 
 const time = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "");
@@ -16,8 +16,8 @@ function render() {
 }
 
 function row(s) {
-  const card = el("article", { className: `song${s.id === playing ? " on" : ""}` });
-  const play = el("button", { className: "play", textContent: s.id === playing && !player.paused ? "❚❚" : "▶", ariaLabel: `Play ${s.title}` });
+  const card = el("article", { className: `song${s.url === playing ? " on" : ""}` });
+  const play = el("button", { className: "play", textContent: s.url === playing && !player.paused ? "❚❚" : "▶", ariaLabel: `Play ${s.title}` });
   const length = el("span", { textContent: lengths[s.url] ?? "" });
   const meta = el("div", { className: "meta" },
     el("div", { className: "title", textContent: s.project || s.title, title: s.title }),
@@ -35,18 +35,22 @@ function row(s) {
   }
 
   play.onclick = () => {
-    if (playing === s.id) { player.paused ? player.play() : player.pause(); return; }
-    playing = s.id; player.src = s.url; player.play(); render();
+    if (playing === s.url) { player.paused ? player.play() : player.pause(); return; }
+    playing = s.url; player.src = s.url; player.play(); render();
   };
-  seek.oninput = () => { if (playing === s.id && player.duration) player.currentTime = (seek.value / 1000) * player.duration; };
+  seek.oninput = () => { if (playing === s.url && player.duration) player.currentTime = (seek.value / 1000) * player.duration; };
   words.onclick = () => { const open = card.classList.toggle("open"); words.ariaExpanded = String(open); };
   show.onclick = () => vt.galleryReveal(s.id);
   del.onclick = async () => {
-    if (playing === s.id) { player.pause(); player.removeAttribute("src"); playing = null; }
+    // let go of the file first (Windows won't move an open file), and pick up where it was if you keep it
+    const was = playing === s.url ? { t: player.currentTime, on: !player.paused } : null;
+    if (was) { player.pause(); player.removeAttribute("src"); player.load(); }
     const list = await vt.galleryDelete(s.id);   // main asks first; null = kept
-    if (list) { songs = list; fillProjects(); render(); }
+    if (!list) { if (was) { player.src = s.url; player.currentTime = was.t; if (was.on) player.play(); } render(); return; }
+    if (was) playing = null;
+    songs = list; fillProjects(); render();
   };
-  card.dataset.id = s.id;
+  card.dataset.url = s.url;
   return card;
 }
 
@@ -56,11 +60,12 @@ function fillProjects() {
   $("project").value = names.includes(keep) ? keep : "";
 }
 
-const playButton = () => document.querySelector(`.song[data-id="${playing}"] .play`);
+const card = () => [...document.querySelectorAll(".song")].find((c) => c.dataset.url === playing);   // by file: ids renumber after a delete
+const playButton = () => card()?.querySelector(".play");
 player.onplay = () => { vt.galleryPlaying(true); const b = playButton(); if (b) b.textContent = "❚❚"; };
 player.onpause = () => { vt.galleryPlaying(false); const b = playButton(); if (b) b.textContent = "▶"; };
 player.onended = () => player.onpause();
-player.ontimeupdate = () => { const r = document.querySelector(`.song[data-id="${playing}"] .seek`); if (r && player.duration) r.value = Math.round((player.currentTime / player.duration) * 1000); };
+player.ontimeupdate = () => { const r = card()?.querySelector(".seek"); if (r && player.duration) r.value = Math.round((player.currentTime / player.duration) * 1000); };
 $("project").onchange = render;
 
 vt.galleryList().then((list) => { songs = list; fillProjects(); render(); });

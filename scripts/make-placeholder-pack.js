@@ -930,6 +930,8 @@ const manifestsOnly = process.argv.includes("--manifests-only");
 const opt = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
 const SEED = opt("--seed") === null ? null : Number(opt("--seed")) >>> 0, OUT = opt("--out") ?? path.join(__dirname, "..", "packs");
 const only = process.argv.slice(2).filter((a, i, all) => !a.startsWith("--") && !["--seed", "--out"].includes(all[i - 1]));
+if (process.argv.includes("--out") && (!opt("--out") || opt("--out").startsWith("--"))) { console.error("--out needs a folder"); process.exit(1); }
+if (SEED !== null && opt("--out") === null) { console.error("--seed needs --out <folder>: a seeded mix must never replace the shipped packs"); process.exit(1); }
 // Variant sections: a progression with two of its chords swapped for others that do the same job (tonic, pre-dominant,
 // dominant), so it stays in the pack's style but goes somewhere new. The first family holding a chord is used.
 const FAMILIES = {
@@ -947,8 +949,15 @@ function mutate(ch, fams, rr) {
 
 const NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 const NOTE = { C: 0, "C#": 1, D: 2, Eb: 3, E: 4, F: 5, "F#": 6, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
+const unknown = only.filter((n) => !PACKS.some((p) => p.name === n));
+if (unknown.length) { console.error(`unknown pack: ${unknown.join(", ")} (quote names with spaces, e.g. "extreme focus")`); process.exit(1); }
 for (const p of PACKS.filter((x) => !only.length || only.includes(x.name))) {
-  const dir = path.join(OUT, p.name);
+  // rendered into <name>.part and swapped in at the end, so a failed render (ffmpeg, say) never leaves half a pack
+  const final = path.join(OUT, p.name), dir = manifestsOnly ? final : `${final}.part`;
+  // --manifests-only keeps what the audio on disk already has: its file type and each section's kick times
+  let prev = null;
+  if (manifestsOnly) try { prev = JSON.parse(fs.readFileSync(path.join(final, "manifest.json"), "utf8")); } catch {}
+  const ext = prev ? (String(Object.values(prev.sections?.[0]?.files ?? {})[0] ?? "").split(".").pop() || EXT) : EXT;
   seed = ([...p.name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, SEED ?? 7) % 2147483646) + 1;   // per pack, so one pack's render never shifts another's
   if (!manifestsOnly) { fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true }); }
   // A seeded render (your own mix) also moves the key up to 2 semitones, re-pairs each progression with another
@@ -983,17 +992,18 @@ for (const p of PACKS.filter((x) => !only.length || only.includes(x.name))) {
   }
   const sections = rendered.map((r, v) => {
     const files = {};
-    for (const layer of Object.keys(p.layers)) { files[layer] = `s${v + 1}-${layer}.${EXT}`; if (r) writeAudio(path.join(dir, files[layer]), r[layer], gains[layer]); }
+    for (const layer of Object.keys(p.layers)) { files[layer] = `s${v + 1}-${layer}.${ext}`; if (r) writeAudio(path.join(dir, files[layer]), r[layer], gains[layer]); }
     // chords: the section's progression, evenly spread over its bars (bass note first) - for MIDI export.
     // mode: minor sections play when things are tense, major ones when resolving or after a win.
     const { ch, mode } = plan[v];
     const rel = NAMES[(NOTE[home] + 3) % 12];   // relative major: the minor key's notes, rooted a minor third up
-    return { name: `s${v + 1}`, files, ...(p.pump && r ? { kicks: r.kicks } : {}), chords: ch.map((c) => c.map((m) => m + TR)), mode, ...(mode === "major" ? { scale: "major-pentatonic", ...(p.relative ? { key: rel } : {}) } : {}) };
+    return { name: `s${v + 1}`, files, ...(p.pump ? { kicks: r ? r.kicks : prev?.sections?.[v]?.kicks ?? [] } : {}), chords: ch.map((c) => c.map((m) => m + TR)), mode, ...(mode === "major" ? { scale: "major-pentatonic", ...(p.relative ? { key: rel } : {}) } : {}) };
   });
   // fills: written at the beat layer's gain, so they sit at the drums' level
-  const fills = p.fill ? [1, 2, 3].map((k) => `fill${k}.${EXT}`) : [];
+  const fills = p.fill ? [1, 2, 3].map((k) => `fill${k}.${ext}`) : [];
   if (!manifestsOnly && p.fill) makeFills(p.bpm, p.fill).forEach((b, k) => writeAudio(path.join(dir, fills[k]), b, gains.beat));
   const manifest = { name: p.name, level: p.level, bpm: p.bpm, key: home, scale: "minor-pentatonic", bars: p.bars, ...(p.style ? { style: p.style } : {}), ...(fills.length ? { fills } : {}), ...(p.pump ? { pump: p.pump } : {}), layers: Object.fromEntries(Object.entries(p.layers).map(([k, mix]) => [k, { mix }])), sections };
   fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n");
-  console.log(`wrote packs/${p.name}: ${sections.length} sections x ${(p.bars * 4 * 60 / p.bpm).toFixed(1)}s`);
+  if (!manifestsOnly) { fs.rmSync(final, { recursive: true, force: true }); fs.renameSync(dir, final); }
+  console.log(`wrote ${p.name} (${final}): ${sections.length} sections x ${(p.bars * 4 * 60 / p.bpm).toFixed(1)}s`);   // the app counts "wrote " lines
 }

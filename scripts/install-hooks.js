@@ -15,18 +15,20 @@ const remove = process.argv.includes("--remove");
 let settings = {};
 if (fs.existsSync(file)) {
   settings = JSON.parse(fs.readFileSync(file, "utf8"));   // throws on invalid JSON: never overwrite what we can't parse
-  fs.copyFileSync(file, file + ".vibeflo.bak");
-}
+  if (!fs.existsSync(file + ".vibeflo.bak")) fs.copyFileSync(file, file + ".vibeflo.bak");   // the first backup is the one before Vibeflo
+} else if (remove) { console.log(`no ${file}: nothing to remove`); process.exit(0); }
 const hooks = (settings.hooks ??= {});
-const ours = (g) => g.hooks?.some((h) => h.type === "http" && h.url === URL);
+const ours = (h) => h.type === "http" && h.url === URL;
 
 for (const [ev, matcher] of EVENTS) {
-  const groups = (hooks[ev] ?? []).filter((g) => !ours(g));
+  // our hooks out of every group (yours stay, even in a group that also held ours); groups left empty go
+  const groups = (hooks[ev] ?? []).map((g) => (Array.isArray(g.hooks) ? { ...g, hooks: g.hooks.filter((h) => !ours(h)) } : g)).filter((g) => !Array.isArray(g.hooks) || g.hooks.length);
   if (!remove) groups.push({ ...(matcher && { matcher }), hooks: [{ type: "http", url: URL, timeout: 2 }] });
   if (groups.length) hooks[ev] = groups; else delete hooks[ev];
 }
 if (!Object.keys(hooks).length) delete settings.hooks;
 
+fs.mkdirSync(path.dirname(file), { recursive: true });
 fs.writeFileSync(file + ".tmp", JSON.stringify(settings, null, 2) + "\n");
 fs.renameSync(file + ".tmp", file);
 console.log(`${remove ? "removed" : "installed"} Vibeflo hooks in ${file} (backup: settings.json.vibeflo.bak)`);

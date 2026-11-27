@@ -7,6 +7,7 @@ const WINDOW_MS = 60000;
 const FULL_SCALE = 1500;   // output tokens/min that reads as full energy; tune by ear
 const FORGET_MS = 15 * 60 * 1000;   // a transcript with no hooks and no new lines this long is dropped
 
+const MAX_READ = 8 * 1024 * 1024;   // bytes read from one transcript per poll, at most
 const files = new Map();   // path -> { offset, carry (Buffer), lastId, lastOut, samples: [{ t, n }], model, seen }
 
 function watch(file, now = Date.now()) {
@@ -38,7 +39,9 @@ function poll(now = Date.now()) {
     if (size < ent.offset) { ent.offset = size; ent.carry = Buffer.alloc(0); }   // rewritten shorter
     if (size === ent.offset) continue;
     ent.seen = now;
-    const fd = fs.openSync(file, "r");
+    if (size - ent.offset > MAX_READ) { ent.offset = size; ent.carry = Buffer.alloc(0); continue; }   // a huge jump isn't live burn: skip to the end
+    let fd;
+    try { fd = fs.openSync(file, "r"); } catch { continue; }   // deleted or held since the stat: try again next tick
     try {
       const buf = Buffer.alloc(size - ent.offset);
       fs.readSync(fd, buf, 0, buf.length, ent.offset);

@@ -95,6 +95,7 @@ const setVol = (v, done) => { showVolume(Math.min(1, Math.max(0, v))); vt.setVol
 $("vol").addEventListener("click", () => openVolume(!$("volbar").classList.contains("show")));
 $("volrange").addEventListener("input", (e) => { dragging = true; setVol(e.target.value / 100, false); openVolume(true); });
 $("volrange").addEventListener("change", (e) => { dragging = false; setVol(e.target.value / 100, true); openVolume(true); });
+for (const ev of ["pointerup", "pointercancel"]) $("volrange").addEventListener(ev, () => { dragging = false; });   // no change event when it ends where it began
 for (const el of [$("vol"), $("volbar")]) el.addEventListener("wheel", (e) => {
   e.preventDefault();
   setVol(Math.round((volume + (e.deltaY < 0 ? 0.05 : -0.05)) * 20) / 20, true);

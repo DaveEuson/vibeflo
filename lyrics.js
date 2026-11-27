@@ -1,8 +1,10 @@
 // Lyrics from the session's own words: your prompts and Claude's replies, read from the Claude Code transcripts
 // only while a song is being made. Code, tool output, paths, links, numbers and token-like strings never become
-// words. Nothing here is logged or kept; only the finished lyrics are (in the song's tags and notes).
+// words. Nothing here is logged or kept; only the finished lyrics are (in the song's tags and notes, and the last song's
+// in settings so its FL export can sing them too, until lyrics are switched off).
 // Local by default: a chant built from the words. Optional: Claude writes real verses from the key words.
 const fs = require("fs");
+const path = require("path");
 const { execFile } = require("child_process");
 
 const STOP = new Set(`a about above after again against all am an and any are aren't as at be because been before being below
@@ -244,15 +246,25 @@ Reply with JSON only, no other text: {"chorus": ["line", "line", "line", "line"]
         if (!lines.length) throw new Error(`section ${i + 1} is empty`);
         return { at: s.at, len: s.len, pack: s.pack, name: nameOf(s), lines };
       });
-    } catch (e) { throw new Error(`unreadable reply (${e.message})`); }
+    } catch (e) { throw new Error(`unreadable reply (${e instanceof SyntaxError ? "not JSON" : e.message})`); }   // a parse error quotes the reply: keep it out of the log
   });
 }
 
 // The `claude` command with no tools, no user settings (so no hooks) and no saved session; the prompt goes in on stdin.
+// On Windows an npm install is claude.cmd, which only runs through the shell: then the (fixed) arguments are quoted here.
+function claudeCommand() {
+  if (process.platform !== "win32") return null;
+  for (const dir of (process.env.PATH ?? "").split(";").filter(Boolean)) {
+    if (fs.existsSync(path.join(dir, "claude.exe"))) return null;
+    if (fs.existsSync(path.join(dir, "claude.cmd"))) return path.join(dir, "claude.cmd");
+  }
+  return null;
+}
 function askClaude(prompt, { cwd, model, timeout }) {
   return new Promise((resolve, reject) => {
-    const child = execFile("claude", ["-p", "--tools", "", "--setting-sources", "project", "--no-session-persistence", "--model", model],
-      { cwd, timeout, windowsHide: true, maxBuffer: 1 << 20 }, (err, out) => {
+    const args = ["-p", "--tools", "", "--setting-sources", "project", "--no-session-persistence", "--model", model], cmd = claudeCommand();
+    const child = execFile(cmd ? `"${cmd}"` : "claude", cmd ? args.map((a) => `"${a}"`) : args,
+      { cwd, timeout, windowsHide: true, maxBuffer: 1 << 20, shell: !!cmd }, (err, out) => {
         if (err) return reject(new Error(err.killed ? "timed out" : err.code === "ENOENT" ? "claude command not found" : err.message.split("\n")[0]));
         resolve(out);
       });
