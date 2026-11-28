@@ -6,7 +6,7 @@ const { execFile } = require("child_process");
 
 const run = (cmd, args) => new Promise((resolve, reject) =>
   execFile(cmd, args, { timeout: 120000, windowsHide: true }, (err, out) => (err ? reject(new Error(err.killed ? "timed out" : err.message.split("\n")[0])) : resolve(out))));
-const ps = (args) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(__dirname, "tts.ps1"), ...args]);
+const ps = (args) => run("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path.join(__dirname.replace(/app\.asar$/, "app.asar.unpacked"), "tts.ps1"), ...args]);
 
 // The installed voices' names, for the voice picker.
 async function voices() {

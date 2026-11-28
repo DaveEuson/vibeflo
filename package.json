@@ -9,14 +9,48 @@
     "start": "electron .",
     "demo": "node scripts/demo.js",
     "pack:placeholder": "node scripts/make-placeholder-pack.js",
-    "install-hooks": "node scripts/install-hooks.js"
+    "install-hooks": "node scripts/install-hooks.js",
+    "dist": "electron-builder --win nsis"
   },
   "devDependencies": {
-    "electron": "^42.11.18"
+    "electron": "^42.11.18",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "lamejs": "^1.2.1",
     "tone": "^15.1.22",
     "uiohook-napi": "^1.5.5"
+  },
+  "build": {
+    "appId": "io.github.daveeuson.vibeflo",
+    "productName": "Vibeflo",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "*.js",
+      "*.html",
+      "tts.ps1",
+      "CREDITS.md",
+      "package.json",
+      "scripts/make-placeholder-pack.js",
+      "scripts/samples.js",
+      "samples/**/*",
+      "packs/lofi/**/*",
+      "packs/ambient/**/*",
+      "packs/dnb/**/*"
+    ],
+    "asarUnpack": [
+      "tts.ps1"
+    ],
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "include": "build/installer.nsh",
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

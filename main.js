@@ -12,6 +12,7 @@ const transcript = require("./transcript");
 const sessions = require("./sessions");
 const coach = require("./coach");
 const sessionlog = require("./sessionlog");
+const hooks = require("./hooks");
 const flexport = require("./flexport");
 const lyrics = require("./lyrics");
 const tts = require("./tts");
@@ -41,8 +42,15 @@ const AIMS = new Set(["match", "lift"]);
 
 // Renamed from VibeTunes: an install from before keeps its data folder (settings, your own mix, downloaded packs);
 // a new one gets %APPDATA%\\vibeflo. Set before anything reads userData (the single-instance lock does).
+// VIBEFLO_DATA: another data folder, for testing a build without touching yours.
 { const old = path.join(app.getPath("appData"), "vibetunes"), now = path.join(app.getPath("appData"), "vibeflo");
-  app.setPath("userData", fs.existsSync(path.join(old, "settings.json")) && !fs.existsSync(path.join(now, "settings.json")) ? old : now); }   // Electron may make an empty one by itself
+  app.setPath("userData", process.env.VIBEFLO_DATA ?? (fs.existsSync(path.join(old, "settings.json")) && !fs.existsSync(path.join(now, "settings.json")) ? old : now)); }
+// The uninstaller runs `Vibeflo.exe --remove-hooks`: take Vibeflo's hooks out of Claude Code's settings and quit, before
+// the single-instance lock (so a running Vibeflo isn't asked to quit by this).
+if (process.argv.includes("--remove-hooks")) {
+  try { hooks.set(false); } catch (e) { console.warn(`claude code: couldn't remove hooks (${e.message})`); }
+  process.exit(0);
+}   // Electron may make an empty one by itself
 
 // One instance at a time, and the newest wins: a second launch tells the running one to quit, then takes over once
 // it's gone. So `npm start` always runs the code on disk instead of bouncing off yesterday's copy.
@@ -359,8 +367,12 @@ ipcMain.on("widget:update", (e) => { if (fromWidget(e)) updatePacks(); });
 
 // Settings window: shows the tray's view model (pushed on every refreshTray) and calls actions by name.
 // Only the names below, each with its arguments checked here; nothing it sends is a path.
+// Claude Code's hooks to Vibeflo (Settings → Claude Code): "on", "partial", "off" or "error"; read again whenever Settings opens
+let claudeHooks = "off";
+const checkHooks = () => { claudeHooks = hooks.status(); };
 function openSettings() {
-  if (settingsWin) { settingsWin.show(); settingsWin.focus(); return; }
+  checkHooks();
+  if (settingsWin) { settingsWin.show(); settingsWin.focus(); refreshTray(); return; }
   settingsWin = new BrowserWindow({
     width: 600, height: 760, minWidth: 460, minHeight: 400, show: false, title: "Vibeflo settings", backgroundColor: "#16151a", autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, sandbox: true },
@@ -371,6 +383,11 @@ function openSettings() {
 }
 const bool = (v) => v === true;
 const FROM_SETTINGS = {
+  setClaude: (v) => {
+    try { hooks.set(bool(v)); console.log(`claude code: hooks ${bool(v) ? "added to" : "taken out of"} ${hooks.file()}`); }
+    catch (e) { console.warn(`claude code: couldn't change ${hooks.file()} (${e.message})`); notice = { text: "Couldn't change Claude Code's settings" }; }
+    checkHooks(); refreshTray();
+  },
   setMuted: (v) => actions.setMuted(bool(v)),
   setVolume: (v) => { if (typeof v === "number" && Number.isFinite(v)) actions.setVolume(Math.round(Math.min(1, Math.max(0, v)) * 100) / 100); },
   setPack: (p) => actions.setPack(String(p)),
@@ -452,7 +469,7 @@ function refreshTray() {   // tray + widget views
   const view = {
     nowPlaying: settings.muted ? "Muted" : `Now spinning ${settings.pack}: ${label}`, baseline: baselineLabel(),
     sessions: sessions.view(), intensity: settings.modelIntensity ? intensityOf(sessions.lead()).label : null, outputs: { midiOut: settings.midiOut, midiBuiltin: settings.midiBuiltin, midiPorts, audioOut: settings.audioOut, audioDevices },
-    playing: m.active, muted: settings.muted, pack: settings.pack, packs: packs(),
+    playing: m.active, muted: settings.muted, pack: settings.pack, packs: packs(), claude: claudeHooks, claudeFile: hooks.file(),
     project: leadCwd() ? { name: path.basename(leadCwd()), pack: settings.projectPacks[leadCwd()] ?? null } : null, projectStyle: settings.projectStyle,
     mix: settings.mix, mixDefault: MIX_DEFAULT, packCatalog: settings.packCatalog, ownMix: settings.ownMix, ownReady: settings.ownSeed !== null, mixing: mixJob ? { done: mixJob.done, total: mixJob.total } : null,
     hotkeys: settings.hotkeys, hotkeyList: HOTKEYS.map(([keys, label], i) => ({ keys: keysLabel(hotkeysOn[i] ?? C_A + keys[0]), label, taken: settings.hotkeys && !hotkeysOn[i] })), canUp: !!packStep(1), canDown: !!packStep(-1),
@@ -1085,6 +1102,7 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionCheckHandler((wc, perm) => wc === engine?.webContents && (MIDI.has(perm) || perm === "media" || perm === "speaker-selection"));
   logFile = path.join(app.getPath("userData"), "hooks.jsonl");
   settingsFile = path.join(app.getPath("userData"), "settings.json");
+  const firstRun = !fs.existsSync(settingsFile);
   checkinLog = path.join(app.getPath("userData"), "checkins.jsonl");
   sessionlog.init(path.join(app.getPath("userData"), "sessions"));
   loadSettings();
@@ -1121,7 +1139,7 @@ app.whenReady().then(async () => {
     if (settings.ownMix && (settings.ownSeed === null || settings.ownStamp !== genStamp() || !fs.existsSync(ownDir()))) renderMix(settings.ownSeed ?? undefined);
   }, 15000);
   if (process.env.VIBEFLO_OPEN === "gallery") openGallery();   // for testing: these windows without the tray
-  if (process.env.VIBEFLO_OPEN === "settings") openSettings();
+  if (process.env.VIBEFLO_OPEN === "settings" || (firstRun && hooks.status() !== "on")) openSettings();   // first run: Settings opens on Connect Claude Code
   tts.voices().then((v) => { voiceList = v; refreshTray(); }).catch((err) => console.warn(`voices: none found (${err.message})`));
   setInterval(() => {
     const energyOf = transcript.poll();

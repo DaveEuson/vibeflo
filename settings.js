@@ -61,6 +61,13 @@ function render(s) {
   const voices = [...new Set([...s.voices, ...(s.voice ? [s.voice] : [])])];
 
   $("main").replaceChildren(
+    section("Claude Code",
+      toggle("claude", "Connect Claude Code", {
+        on: `Claude Code tells Vibeflo what it's doing (hooks in ${s.claudeFile}). Your own hooks stay.`,
+        partial: "Some of Vibeflo's hooks are missing: switch on to add them again.",
+        off: `Vibeflo hears nothing from Claude Code until this is on. It adds hooks to ${s.claudeFile} (a backup is kept); your own hooks stay.`,
+        error: `${s.claudeFile} isn't valid JSON, so Vibeflo won't touch it. Fix it, then reopen Settings.`,
+      }[s.claude], s.claude === "on", (v) => act("setClaude", v), s.claude !== "error")),
     section("Music",
       choose("pack", "Pack", "the level dial: + harder, − softer", s.packs.map((p) => [p.name, p.level === null ? p.name : `${p.level > 0 ? "+" : ""}${p.level}  ${p.name}`]), s.pack, (v) => act("setPack", v)),
       ownMixRow(s),
