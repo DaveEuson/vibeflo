@@ -74,6 +74,7 @@ function createTray(actions) {
       { label: `Volume (${Math.round(s.volume * 100)}%)`, submenu: VOLUMES.map(([label, v]) => ({ label, type: "radio", checked: s.volume === v, click: () => actions.setVolume(v) })) },
       { label: "Settings…", sublabel: "sound, sessions, vocals, hotkeys, outputs", click: actions.openSettings },
       { type: "separator" },
+      ...(s.updateReady ? [{ label: `Restart to update (${s.updateReady})`, click: actions.installUpdate }] : []),
       { label: "Quit Vibeflo", click: actions.quit },
     ]));
   }

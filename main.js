@@ -13,6 +13,7 @@ const sessions = require("./sessions");
 const coach = require("./coach");
 const sessionlog = require("./sessionlog");
 const hooks = require("./hooks");
+const updater = require("./updater");
 const flexport = require("./flexport");
 const lyrics = require("./lyrics");
 const tts = require("./tts");
@@ -81,6 +82,7 @@ let settings = { pack: "lofi", volume: 0.8, muted: false, widget: true, widgetPo
   mix: { ...MIX_DEFAULT },
   ownMix: true, ownSeed: null, ownStamp: 0,
   packCatalog: true,
+  appUpdates: true,   // Settings → Updates: new Vibeflo versions from GitHub Releases, installed when you quit
   avatar: "auto" };   // the widget's DJ: "auto" = each pack's own, or one name for every pack   // the genre menu lists packs you can download (nothing downloads until you press it)   // your own mix: packs rendered from this install's seed (null = not rendered yet)   // style per project: the pack you last picked while a project led, by its folder path
 let soundNow = null, voiceList = [], midiPorts = [], audioDevices = [], packBpm = 80, activePack = null, lastChip = "null";
 let engineReady = false, songBusy = false, notice = null, recStream = null, recFile = null, recBytes = 0;   // what the engine can see right now
@@ -411,6 +413,7 @@ const FROM_SETTINGS = {
   setOwnMix: (v) => actions.setOwnMix(bool(v)),
   setAvatar: (v) => { if (["auto", "bop", "volt", "fern", "nova", "scat", "rue"].includes(v)) { settings.avatar = v; saveSettings(); refreshTray(); } },
   setPackCatalog: (v) => { settings.packCatalog = bool(v); catalog = null; saveSettings(); refreshTray(); },
+  setAppUpdates: (v) => { settings.appUpdates = bool(v); saveSettings(); updater.set(settings.appUpdates); refreshTray(); },
   rerollMix: () => actions.rerollMix(),
   setMix: (k, v) => actions.setMix(String(k), v),
   resetMix: () => actions.resetMix(),
@@ -471,7 +474,7 @@ function refreshTray() {   // tray + widget views
     sessions: sessions.view(), intensity: settings.modelIntensity ? intensityOf(sessions.lead()).label : null, outputs: { midiOut: settings.midiOut, midiBuiltin: settings.midiBuiltin, midiPorts, audioOut: settings.audioOut, audioDevices },
     playing: m.active, muted: settings.muted, pack: settings.pack, packs: packs(), claude: claudeHooks, claudeFile: hooks.file(),
     project: leadCwd() ? { name: path.basename(leadCwd()), pack: settings.projectPacks[leadCwd()] ?? null } : null, projectStyle: settings.projectStyle,
-    mix: settings.mix, mixDefault: MIX_DEFAULT, packCatalog: settings.packCatalog, ownMix: settings.ownMix, ownReady: settings.ownSeed !== null, mixing: mixJob ? { done: mixJob.done, total: mixJob.total } : null,
+    mix: settings.mix, mixDefault: MIX_DEFAULT, packCatalog: settings.packCatalog, appUpdates: settings.appUpdates, version: app.getVersion(), updateReady: updater.ready(), ownMix: settings.ownMix, ownReady: settings.ownSeed !== null, mixing: mixJob ? { done: mixJob.done, total: mixJob.total } : null,
     hotkeys: settings.hotkeys, hotkeyList: HOTKEYS.map(([keys, label], i) => ({ keys: keysLabel(hotkeysOn[i] ?? C_A + keys[0]), label, taken: settings.hotkeys && !hotkeysOn[i] })), canUp: !!packStep(1), canDown: !!packStep(-1),
     volume: settings.volume, widget: settings.widget, autoLevel: settings.autoLevel, coach: settings.coach, autoSong: settings.autoSong, mascot: settings.mascot, avatar: settings.avatar, modelIntensity: settings.modelIntensity, lyrics: settings.lyrics, lyricsClaude: settings.lyricsClaude, vocals: settings.vocals, liveVocals: settings.liveVocals, callResponse: settings.callResponse, voice: settings.voice, voices: voiceList, sound: settings.sound, soundNow, recording: !!recStream, lastSong: settings.lastSong?.title ?? null, flTemplate: fs.existsSync(flTemplate()),
   };
@@ -1054,6 +1057,7 @@ const actions = {
     if (m !== "pinned") { settings.leadMode = m; saveSettings(); }
     leadChanged(); push(); refreshTray();
   },
+  installUpdate: () => updater.install(),
   quit: () => app.quit(),
 };
 ipcMain.on("checkin:done", (e, a) => { if (checkinWin && e.sender === checkinWin.webContents) finishCheckin(a); });
@@ -1134,6 +1138,7 @@ app.whenReady().then(async () => {
   startServer();
   startTyping();
   applyHotkeys();
+  updater.set(settings.appUpdates, (v) => { notice = { text: `Vibeflo ${v} ready: installs when you quit` }; refreshTray(); });
   // your own mix: first run, or the generator has new sounds since the last render (same seed, so it stays yours)
   setTimeout(() => {
     if (settings.ownMix && (settings.ownSeed === null || settings.ownStamp !== genStamp() || !fs.existsSync(ownDir()))) renderMix(settings.ownSeed ?? undefined);

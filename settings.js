@@ -114,6 +114,10 @@ function render(s) {
       choose("midiOut", "MIDI output", "Ch 1 Claude · Ch 2 typing · Ch 3–6 band · Ch 7 melody", [["", "Off"], ...ports.map((p) => [p, o.midiPorts.includes(p) ? p : `${p} (not connected)`])], o.midiOut ?? "", (v) => act("setMidiOut", v || null)),
       toggle("midiBuiltin", "Play built-in sounds with MIDI", null, o.midiBuiltin, (v) => act("setMidiBuiltin", v), !!o.midiOut),
       choose("audioOut", "Audio output", null, [["", "System default"], ...devices.map((d) => [d.id, d.name])], o.audioOut ?? "", (v) => act("setAudioOut", v))),
+    section("Updates",
+      toggle("appUpdates", "Update Vibeflo", s.updateReady ? `Vibeflo ${s.updateReady} is downloaded: it installs when you quit (or Restart to update in the tray)`
+        : s.appUpdates ? `Vibeflo ${s.version} · checks GitHub for a new version every 6 hours, downloads it in the background and installs it when you quit`
+        : `Vibeflo ${s.version} · no update checks: new versions are on GitHub`, s.appUpdates, (v) => act("setAppUpdates", v))),
     // the CC BY sets must be credited wherever credits show (see CREDITS.md)
     section("Credits",
       row("Rhodes: jRhodes3d", "Samples are from jRhodes3d by Jeff Learman, CC BY 4.0 · github.com/sfzinstruments/jlearman.jRhodes3d", null),

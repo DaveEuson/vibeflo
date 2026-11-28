@@ -10,13 +10,15 @@
     "demo": "node scripts/demo.js",
     "pack:placeholder": "node scripts/make-placeholder-pack.js",
     "install-hooks": "node scripts/install-hooks.js",
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis --publish never",
+    "release": "npm run dist && node scripts/release.js"
   },
   "devDependencies": {
     "electron": "^42.11.18",
     "electron-builder": "^26.18.0"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "lamejs": "^1.2.1",
     "tone": "^15.1.22",
     "uiohook-napi": "^1.5.5"
@@ -51,7 +53,13 @@
       "oneClick": true,
       "perMachine": false,
       "include": "build/installer.nsh",
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Vibeflo-Setup-${version}.${ext}"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "DaveEuson",
+      "repo": "vibeflo"
     }
   }
 }
