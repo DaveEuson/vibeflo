@@ -4,6 +4,10 @@
   "version": "0.1.0",
   "private": true,
   "description": "Adaptive soundtrack for vibecoding with Claude Code",
+  "license": "MIT",
+  "author": "DaveEuson",
+  "homepage": "https://github.com/DaveEuson/vibeflo",
+  "repository": { "type": "git", "url": "git+https://github.com/DaveEuson/vibeflo.git" },
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -34,6 +38,7 @@
       "*.html",
       "tts.ps1",
       "CREDITS.md",
+      "LICENSE",
       "package.json",
       "scripts/make-placeholder-pack.js",
       "scripts/samples.js",

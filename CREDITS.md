@@ -17,3 +17,7 @@ Vibeflo's packs are rendered from these instrument recordings. Each set's licenc
 - **Growlybass**, Karoryfer Samples: electric bass. https://github.com/sfzinstruments/karoryfer.growlybass
 
 Everything else in the packs (pads, synth kicks and basses, noise, effects) is synthesized by `scripts/make-placeholder-pack.js`.
+
+## Software
+
+Vibeflo is built on [Electron](https://www.electronjs.org/), [Tone.js](https://tonejs.github.io/), [uiohook-napi](https://github.com/SnosMe/uiohook-napi) and [electron-updater](https://www.electron.build/auto-update) (all MIT), and [lamejs](https://github.com/zhuker/lamejs) for MP3 encoding (LGPL-3.0). lamejs is used unmodified as a separate library file inside the app's `node_modules`, so you can swap in your own build of it; its source is at the link.
