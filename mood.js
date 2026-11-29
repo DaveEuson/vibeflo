@@ -17,9 +17,20 @@ const STALE_MS = 300000;       // or after this long with no events at all
 const INPUT_HALF_S = 900, HOLD_HALF_S = 300, LAND_HALF_S = 40;
 const WORKING_MS = 30000;      // keyboard, mouse or another session's event this recent = still working
 const GROOVE = 0.55;           // momentum this high keeps the beat in
+// Failure streak: tension alone fades in ~20 s, so five red runs in a row sounded like one. Failures in the last
+// STREAK_MS now hold a floor under the tension (from the second one, rising with each) until a test passes, a commit
+// lands or Claude stops. A pass that ends a streak of STREAK_WIN or more is a breakthrough: a lift in energy that
+// eases off with a RELIEF_S half-life (the engine already turns any win major for 90 s).
+const STREAK_MS = 300000, STREAK_WIN = 2, RELIEF_S = 30, RELIEF_LIFT = 0.8;
+const streakFloor = (n) => (n < 2 ? 0 : Math.min(0.5, 0.15 + 0.1 * (n - 1)));
+// Pace: edits and commands in the last PACE_MS lift the music (PACE_FULL of them = PACE_LIFT of full energy).
+// SEARCH_READS reads in SEARCH_MS with no edit is searching: the beat drops out (even on a high momentum) and the
+// energy eases to SEARCH_DAMP of itself, a sparse, curious bed. The next edit brings it back.
+const PACE_MS = 60000, PACE_FULL = 12, PACE_LIFT = 0.5, SEARCH_MS = 45000, SEARCH_READS = 4, SEARCH_DAMP = 0.85;
 
 const mood = { energy: 0.15, tension: 0, vibe: "explore", duck: false, active: false };
 let boost = 0, tokenEnergy = 0, lastEdit = 0, lastEvent = 0, lastHook = 0, stopped = false, manual = false, momentum = 0, lastWork = 0, lastInput = 0;
+let fails = [], calls = [], relief = 0, paceNow = 0, searching = false;   // fail times; [time, "edit"|"shell"|"read"] of the lead's tool calls
 let base = { energy: 0.15, tension: 0 };   // from the check-in (or time of day): where the music rests
 let intensity = 0.5;                       // lead session's model + effort, 0..1; 0.5 = neutral
 
@@ -42,16 +53,20 @@ function onHook(p, isLead = true, now = Date.now()) {
       stopped = false; boost = Math.max(boost, 0.3); break;
     case "PreToolUse":
       stopped = false;
-      if (EDIT_TOOLS.test(tool)) { lastEdit = now; boost = clamp(boost + 0.15); }
-      else if (isShell(tool)) { mood.tension = clamp(mood.tension + 0.25); if (now - lastEdit < BUILD_HOLD_MS) lastEdit = now; }   // tests mid-build keep the groove going
-      else if (READ_TOOLS.test(tool)) boost = Math.max(0, boost - 0.05);
+      if (EDIT_TOOLS.test(tool)) { lastEdit = now; boost = clamp(boost + 0.15); calls.push([now, "edit"]); }
+      else if (isShell(tool)) { mood.tension = clamp(mood.tension + 0.25); if (now - lastEdit < BUILD_HOLD_MS) lastEdit = now; calls.push([now, "shell"]); }   // tests mid-build keep the groove going
+      else if (READ_TOOLS.test(tool)) { boost = Math.max(0, boost - 0.05); calls.push([now, "read"]); }
       break;
     case "PostToolUse":
-      if (winFor(p)) mood.tension = 0; break;   // tests passed / committed: whatever was tense is resolved
+      if (winFor(p)) {   // tests passed / committed: whatever was tense is resolved
+        if (streak(now) >= STREAK_WIN) relief = 1;   // ...and after a struggle that's a breakthrough
+        fails = []; mood.tension = 0;
+      }
+      break;
     case "PostToolUseFailure":
-      mood.tension = clamp(mood.tension + 0.4); break;
+      fails.push(now); mood.tension = clamp(mood.tension + 0.4); break;
     case "Stop":
-      stopped = true; boost = 0; mood.tension = 0; break;
+      stopped = true; boost = 0; mood.tension = 0; fails = []; calls = []; relief = 0; break;
   }
   derive(now);
 }
@@ -72,21 +87,39 @@ const working = (now) => now - lastWork < WORKING_MS;
 function tick(now = Date.now()) {
   boost *= 0.97;
   mood.tension *= 0.95;
+  relief *= 0.5 ** (1 / RELIEF_S);
   momentum *= 0.5 ** (1 / (now - lastInput < WORKING_MS ? INPUT_HALF_S : !stopped || working(now) ? HOLD_HALF_S : LAND_HALF_S));
   for (const [sid, t] of ducking) if (now - t > DUCK_MAX_MS) ducking.delete(sid);
   if (mood.active && !manual && now - lastEvent > (stopped ? IDLE_MS : STALE_MS)) mood.active = false;
   derive(now);
 }
 
+const streak = (now) => { fails = fails.filter((t) => now - t < STREAK_MS); return fails.length; };
+
+// How fast the lead is acting, and whether it is only looking around. Calls older than PACE_MS drop out.
+function pace(now) {
+  while (calls.length && now - calls[0][0] > PACE_MS) calls.shift();
+  let acts = 0, reads = 0, edited = false;
+  for (const [t, k] of calls) {
+    if (k === "read") { if (now - t < SEARCH_MS) reads++; }
+    else { acts++; if (k === "edit" && now - t < SEARCH_MS) edited = true; }
+  }
+  paceNow = clamp(acts / PACE_FULL);
+  searching = reads >= SEARCH_READS && !edited;
+}
+
 function derive(now) {
   mood.duck = ducking.size > 0;
+  pace(now);
+  mood.tension = Math.max(mood.tension, streakFloor(streak(now)));   // a streak keeps it dark between failures
   // Intensity moves the resting point (±0.08) and how hard activity pushes (x0.8..x1.2). Neutral at 0.5.
   const floor = clamp(base.energy + 0.16 * (intensity - 0.5));
-  const live = stopped ? Math.min(0.1, base.energy) : clamp(floor + Math.max(boost, tokenEnergy) * (0.8 + 0.4 * intensity) * (1 - floor));
+  const drive = Math.max(boost, tokenEnergy, PACE_LIFT * paceNow, RELIEF_LIFT * relief);
+  const live = stopped ? Math.min(0.1, base.energy) : clamp(floor + drive * (0.8 + 0.4 * intensity) * (1 - floor));
   momentum = Math.max(momentum, live);
   const landing = stopped && !working(now);   // Claude's done and you're not typing: resolve. Still at it: keep going.
-  mood.vibe = landing ? "resolve" : now - lastEdit < BUILD_HOLD_MS || momentum >= GROOVE ? "build" : "explore";
-  mood.energy = Math.max(live, 0.9 * momentum);
+  mood.vibe = landing ? "resolve" : !searching && (now - lastEdit < BUILD_HOLD_MS || momentum >= GROOVE) ? "build" : "explore";
+  mood.energy = Math.max(live, 0.9 * momentum) * (searching && !landing ? SEARCH_DAMP : 1);
 }
 
 function winFor(p) {
@@ -108,8 +141,11 @@ function hitFor(p) {
 
 const snapshot = () => ({ ...mood, energy: +mood.energy.toFixed(3), tension: +clamp(mood.tension + base.tension).toFixed(3) });
 
+// Why the music is where it is, for the replay tool (not part of the snapshot the engine sees).
+const explain = (now = Date.now()) => ({ streak: streak(now), pace: +paceNow.toFixed(2), searching, relief: +relief.toFixed(2) });
+
 const waiting = (sid) => ducking.has(sid ?? "");
 // Any Claude event in the last two minutes: "working", as opposed to music left playing with the widget's Play.
 const claudeActive = (now = Date.now()) => now - lastHook < 120000;
 
-module.exports = { isShell, claudeActive, waiting, onHook, hitFor, setTokenEnergy, setIntensity, setBaseline, setManual, input, tick, snapshot };
+module.exports = { isShell, claudeActive, waiting, explain, onHook, hitFor, setTokenEnergy, setIntensity, setBaseline, setManual, input, tick, snapshot };

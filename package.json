@@ -12,6 +12,7 @@
   "scripts": {
     "start": "electron .",
     "demo": "node scripts/demo.js",
+    "mood:check": "node scripts/replay.js --check",
     "pack:placeholder": "node scripts/make-placeholder-pack.js",
     "install-hooks": "node scripts/install-hooks.js",
     "dist": "electron-builder --win nsis --publish never",
