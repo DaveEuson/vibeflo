@@ -34,7 +34,11 @@ function set(on, changed = onChange) {
   timer = setInterval(check, EVERY_MS);
 }
 
+// A second launch makes this copy quit so the new one takes over: installing then would kill the new one (and nothing
+// restarts it), so that quit skips the install. The update installs on the next real quit.
+const skipInstall = () => { if (au) au.autoInstallOnAppQuit = false; };
+
 // "Restart to update": quit now, install silently, start the new version
 const install = () => { if (ready && !TEST_URL) updater().quitAndInstall(true, true); };
 
-module.exports = { set, install, ready: () => ready };
+module.exports = { set, install, skipInstall, ready: () => ready };

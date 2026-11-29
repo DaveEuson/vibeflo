@@ -11,9 +11,18 @@ const URL = "http://127.0.0.1:4777/hook";
 const EVENTS = [["UserPromptSubmit"], ["PreToolUse"], ["PostToolUse", "Bash|PowerShell"], ["PostToolUseFailure"], ["Notification"], ["Stop"]];
 const file = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json");
 const ours = (h) => h?.type === "http" && h.url === URL;
-const read = () => (fs.existsSync(file()) ? JSON.parse(fs.readFileSync(file(), "utf8")) : null);   // throws on invalid JSON
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+// null = no file. Throws on invalid JSON, and on a layout we'd trip over (hooks not an object, an event not a list of groups).
+function read() {
+  if (!fs.existsSync(file())) return null;
+  const s = JSON.parse(fs.readFileSync(file(), "utf8"));
+  const odd = !isObj(s) || (s.hooks !== undefined && !isObj(s.hooks))
+    || EVENTS.some(([ev]) => { const g = s.hooks?.[ev]; return g !== undefined && !(Array.isArray(g) && g.every(isObj)); });
+  if (odd) throw new Error("unexpected layout");
+  return s;
+}
 
-// "on" (every event), "partial" (some: an older install or a hand edit), "off", or "error" (settings.json unreadable)
+// "on" (every event), "partial" (some: an older install or a hand edit), "off", or "error" (settings.json unreadable or an odd layout)
 function status() {
   let s;
   try { s = read(); } catch { return "error"; }

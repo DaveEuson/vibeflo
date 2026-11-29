@@ -55,7 +55,7 @@ if (process.argv.includes("--remove-hooks")) {
 
 // One instance at a time, and the newest wins: a second launch tells the running one to quit, then takes over once
 // it's gone. So `npm start` always runs the code on disk instead of bouncing off yesterday's copy.
-app.on("second-instance", () => { console.log("a new Vibeflo launch is taking over; quitting"); app.quit(); });
+app.on("second-instance", () => { console.log("a new Vibeflo launch is taking over; quitting"); updater.skipInstall(); app.quit(); });
 async function takeOver() {
   if (app.requestSingleInstanceLock()) return true;
   console.log("Vibeflo is already running: replacing it...");
