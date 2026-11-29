@@ -15,7 +15,8 @@
     "mood:check": "node scripts/replay.js --check",
     "pack:placeholder": "node scripts/make-placeholder-pack.js",
     "install-hooks": "node scripts/install-hooks.js",
-    "dist": "electron-builder --win nsis --publish never",
+    "samples:trace": "node scripts/trace-samples.js",
+    "dist": "electron-builder --config electron-builder.config.js --win nsis --publish never",
     "release": "npm run dist && node scripts/release.js"
   },
   "devDependencies": {
@@ -31,6 +32,10 @@
   "build": {
     "appId": "io.github.daveeuson.vibeflo",
     "productName": "Vibeflo",
+    "electronLanguages": [
+      "en-US"
+    ],
+    "compression": "maximum",
     "directories": {
       "output": "dist"
     },
