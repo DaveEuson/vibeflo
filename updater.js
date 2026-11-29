@@ -21,12 +21,13 @@ function updater() {
   au.on("error", (e) => console.warn(`updates: ${String(e?.message ?? e).split("\n")[0]}`));   // offline, no release yet: try again next time
   return au;
 }
-const check = () => updater().checkForUpdates().catch(() => {});   // reported by the "error" event
+const check = () => { try { updater().checkForUpdates().catch(() => {}); } catch (e) { console.warn(`updates: ${e.message}`); } };   // a failed check is reported by the "error" event
 
 // on: start checking (or keep checking); off: stop, and don't install one already downloaded
 function set(on, changed = onChange) {
   onChange = changed;
   clearTimeout(first); clearInterval(timer); first = timer = null;
+  if (!on) ready = null;   // off: Settings and the tray stop offering a download that won't install
   if (!app.isPackaged && !TEST_URL) return;   // npm start: nothing to update
   if (au) au.autoInstallOnAppQuit = on && !TEST_URL;
   if (!on) return;

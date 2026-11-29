@@ -1110,6 +1110,7 @@ app.whenReady().then(async () => {
   checkinLog = path.join(app.getPath("userData"), "checkins.jsonl");
   sessionlog.init(path.join(app.getPath("userData"), "sessions"));
   loadSettings();
+  if (firstRun) saveSettings();   // so a relaunch before anything else saves isn't a first run again
   mood.setBaseline(baselineFor(settings.checkin));
   sessions.setMode(settings.leadMode === "busiest" ? "busiest" : "follow");
   // Still inside the last work block (restarted within 30 min)? Keep logging into it.
