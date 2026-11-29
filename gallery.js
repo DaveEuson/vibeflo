@@ -7,6 +7,12 @@ const lengths = {};                 // by file URL: read once
 
 const time = (s) => (Number.isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "");
 const when = (ms) => new Date(ms).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+// line icons (constants only): play, pause
+const ICON = {
+  play: '<svg class="i" viewBox="0 0 14 14"><path class="f" d="M3.5 2v10L12 7z"/></svg>',
+  pause: '<svg class="i" viewBox="0 0 14 14"><path class="f" d="M3 2h3v10H3zM8 2h3v10H8z"/></svg>',
+};
+const lenText = (t) => (t ? ` · ${t}` : "");   // no dangling separator until the length is known
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
 function render() {
@@ -16,12 +22,14 @@ function render() {
 }
 
 function row(s) {
-  const card = el("article", { className: `song${s.url === playing ? " on" : ""}` });
-  const play = el("button", { className: "play", textContent: s.url === playing && !player.paused ? "❚❚" : "▶", ariaLabel: `Play ${s.title}` });
-  const length = el("span", { textContent: lengths[s.url] ?? "" });
+  const going = s.url === playing && !player.paused;
+  const card = el("article", { className: `song${s.url === playing ? " on" : ""}${going ? " playing" : ""}` });
+  const play = el("button", { className: "play", ariaLabel: `Play ${s.title}` });
+  play.innerHTML = going ? ICON.pause : ICON.play;
+  const length = el("span", { textContent: lenText(lengths[s.url]) });
   const meta = el("div", { className: "meta" },
-    el("div", { className: "title", textContent: s.project || s.title, title: s.title }),
-    el("div", { className: "sub" }, when(s.date), " · ", length, ...(s.hasFL ? [el("span", { className: "badge", textContent: "FL Studio" })] : [])));
+    el("div", { className: "title", title: s.title }, el("span", { textContent: s.project || s.title }), el("span", { className: "bars" }, el("i"), el("i"), el("i"), el("i"))),
+    el("div", { className: "sub" }, when(s.date), length, ...(s.hasFL ? [el("span", { className: "badge", textContent: "FL Studio" })] : [])));
   const words = el("button", { textContent: "Lyrics", ariaExpanded: "false", disabled: !s.text });
   const show = el("button", { textContent: "Show", title: "Show in folder" });
   const del = el("button", { className: "del", textContent: "Delete", title: "Move to the Recycle Bin" });
@@ -31,7 +39,7 @@ function row(s) {
   // its length, read from the file's header only
   if (!(s.url in lengths)) {
     const probe = new Audio(); probe.preload = "metadata"; probe.src = s.url;
-    probe.onloadedmetadata = () => { length.textContent = lengths[s.url] = time(probe.duration); probe.removeAttribute("src"); };
+    probe.onloadedmetadata = () => { lengths[s.url] = time(probe.duration); length.textContent = lenText(lengths[s.url]); probe.removeAttribute("src"); };
   }
 
   play.onclick = () => {
@@ -62,8 +70,8 @@ function fillProjects() {
 
 const card = () => [...document.querySelectorAll(".song")].find((c) => c.dataset.url === playing);   // by file: ids renumber after a delete
 const playButton = () => card()?.querySelector(".play");
-player.onplay = () => { vt.galleryPlaying(true); const b = playButton(); if (b) b.textContent = "❚❚"; };
-player.onpause = () => { vt.galleryPlaying(false); const b = playButton(); if (b) b.textContent = "▶"; };
+player.onplay = () => { vt.galleryPlaying(true); const b = playButton(); if (b) b.innerHTML = ICON.pause; card()?.classList.add("playing"); };
+player.onpause = () => { vt.galleryPlaying(false); const b = playButton(); if (b) b.innerHTML = ICON.play; card()?.classList.remove("playing"); };
 player.onended = () => player.onpause();
 player.ontimeupdate = () => { const r = card()?.querySelector(".seek"); if (r && player.duration) r.value = Math.round((player.currentTime / player.duration) * 1000); };
 $("project").onchange = render;

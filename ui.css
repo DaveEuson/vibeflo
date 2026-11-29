@@ -1,0 +1,21 @@
+/* Shared look for Settings, the song gallery and the widget: one neutral ramp, one amber accent, 4px spacing. */
+:root {
+  --bg: #16151a; --card: #201f25; --fg: #f4f1ea; --dim: #a8a39a;
+  --chip: #2e2c34; --chip-hi: #3c3a44; --chip-top: #4a4852;   /* control, its hover, a step above */
+  --accent: #f5a623; --on-accent: #1b1a1f; --danger: #e0645c;
+  --line: rgba(255, 255, 255, 0.06);
+  --r-ctl: 8px; --r-card: 12px;
+}
+
+/* the two window pages (the widget links this file for the tokens only) */
+body.app { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.app header { position: sticky; top: 0; z-index: 1; padding: 16px 16px 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.app h1 { margin: 0; font-size: 15px; font-weight: 600; }
+.app main { padding: 12px 12px 20px; display: grid; gap: 8px; }
+.app select, .app button { font: inherit; color: inherit; background: var(--chip); border: 0; border-radius: var(--r-ctl); padding: 6px 12px; cursor: pointer; }
+.app select:hover, .app button:hover:not(:disabled) { background: var(--chip-hi); }
+.app select:disabled, .app button:disabled { cursor: default; opacity: 0.45; }
+.app :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.app .sub { margin-top: 2px; color: var(--dim); font-size: 12px; }
+.i { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }   /* line icons: one set, one stroke */
+.i .f { fill: currentColor; stroke: none; }

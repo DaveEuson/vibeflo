@@ -7,6 +7,11 @@ const ICONS = {
 const speaker = (v) => `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round">
   <path d="M1.5 4.5h2l3-2.5v8l-3-2.5h-2z" fill="currentColor"/>${v === 0 ? '<path d="M8.5 4.5l2.5 3M11 4.5l-2.5 3"/>'
   : `<path d="M8.4 4.4a2.2 2.2 0 0 1 0 3.2"/>${v > 0.5 ? '<path d="M9.8 3a4.2 4.2 0 0 1 0 6"/>' : ""}`}</svg>`;
+// line icons for the chip and the genre menu (constants only; the chip's icon comes from main as a character)
+const I = (d) => `<svg class="i" viewBox="0 0 12 12">${d}</svg>`;
+const CHIP_ICON = { "▲": I('<path d="M2.5 7.5L6 4l3.5 3.5"/>'), "▼": I('<path d="M2.5 4.5L6 8l3.5-3.5"/>'), "▶": I('<path class="f" d="M3.5 2v8L10 6z"/>'), "✓": I('<path d="M2.5 6.5l2.5 2.5 4.5-5"/>') };
+const REFRESH_ICON = I('<path d="M9.5 6a3.5 3.5 0 1 1-1-2.5M9.5 2v2h-2"/>');
+const DOWN_ICON = I('<path d="M6 2v6M3.5 5.5L6 8l2.5-2.5M2.5 10h7"/>');
 const $ = (id) => document.getElementById(id);
 let pose = "idle", partyUntil = 0, cycle, mascot = true;
 const CYCLE_MS = 20000;
@@ -48,7 +53,7 @@ vt.onState((s) => {
   chip.classList.toggle("applied", !!g?.applied);
   if (g) {
     $("chipText").textContent = g.text;
-    $("chipYes").textContent = g.icon;
+    $("chipYes").innerHTML = CHIP_ICON[g.icon] ?? ""; if (!CHIP_ICON[g.icon]) $("chipYes").textContent = g.icon;
     $("chipYes").setAttribute("aria-label", g.kind === "notice" ? "Play it" : g.icon === "▲" ? "Yes, push it" : "Yes, bring it down");
   }
   $("rec").hidden = !s.recording;
@@ -124,7 +129,7 @@ function renderMenu() {
       const ups = updates(), n = ups.length, size = `${Math.max(1, Math.round(ups.reduce((t, u) => t + u.size, 0) / 1e6))} MB`, busy = dl && ups.some((u) => u.name === dl.name);
       b.append("Update packs");
       b.setAttribute("role", "menuitem");
-      tag.textContent = busy ? `${dl.name} ${dl.pct}%` : `⟳ ${n} · ${size}`;
+      if (busy) tag.textContent = `${dl.name} ${dl.pct}%`; else { tag.innerHTML = REFRESH_ICON; tag.append(` ${n} · ${size}`); }
       b.setAttribute("aria-label", busy ? `Updating ${dl.name}, ${dl.pct}%` : `Update ${n} downloaded pack${n > 1 ? "s" : ""}, ${size}`);
       b.title = `Newer versions: ${ups.map((u) => u.name).join(", ")}`;
       b.addEventListener("click", () => { if (!dl) vt.updatePacks(); });
@@ -138,7 +143,7 @@ function renderMenu() {
       b.addEventListener("click", () => { if (p.name !== current) vt.pickPack(p.name); openMenu(false); });
     } else {
       b.setAttribute("role", "menuitem");
-      tag.textContent = dl?.name === p.name ? `${dl.pct}%` : `⬇ ${mb}`;
+      if (dl?.name === p.name) tag.textContent = `${dl.pct}%`; else { tag.innerHTML = DOWN_ICON; tag.append(` ${mb}`); }
       b.setAttribute("aria-label", dl?.name === p.name ? `Downloading ${p.name}, ${dl.pct}%` : `Download ${p.name}, ${mb}`);
       b.title = "Download this pack";
       b.addEventListener("click", () => { if (!dl) vt.downloadPack(p.name); });

@@ -36,6 +36,7 @@
     "files": [
       "*.js",
       "*.html",
+      "*.css",
       "tts.ps1",
       "CREDITS.md",
       "LICENSE",
