@@ -33,8 +33,9 @@ function status() {
 // Adds (on) or takes out (off) our hooks; yours stay, even in a group that also held ours. Never overwrites a file it
 // can't parse. The first backup is the one from before Vibeflo.
 function set(on) {
-  const f = file();
+  let f = file();
   let settings = read();
+  try { f = fs.realpathSync(f); } catch {}   // settings.json may be a symlink (dotfiles repo): write through it, don't replace it with a plain file
   if (!settings) { if (!on) return; settings = {}; }
   else if (!fs.existsSync(f + ".vibeflo.bak")) fs.copyFileSync(f, f + ".vibeflo.bak");
   const hooks = (settings.hooks ??= {});
