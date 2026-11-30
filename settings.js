@@ -61,13 +61,19 @@ function render(s) {
   const voices = [...new Set([...s.voices, ...(s.voice ? [s.voice] : [])])];
 
   $("main").replaceChildren(
-    section("Claude Code",
+    section("Coding tools",
       toggle("claude", "Connect Claude Code", {
         on: `Claude Code tells Vibeflo what it's doing (hooks in ${s.claudeFile}). Your own hooks stay.`,
         partial: "Some of Vibeflo's hooks are missing: switch on to add them again.",
         off: `Vibeflo hears nothing from Claude Code until this is on. It adds hooks to ${s.claudeFile} (a backup is kept); your own hooks stay.`,
         error: `${s.claudeFile} isn't valid Claude Code settings (bad JSON or an unexpected hooks layout), so Vibeflo won't touch it. Fix it, then reopen Settings.`,
-      }[s.claude], s.claude === "on", (v) => act("setClaude", v), s.claude !== "error")),
+      }[s.claude], s.claude === "on", (v) => act("setClaude", v), s.claude !== "error"),
+      toggle("codex", "Connect Codex", {
+        on: `Codex tells Vibeflo what it's doing (hooks in ${s.codexFile}). Codex asks you to trust new hooks once: run /hooks in Codex and trust Vibeflo's. Your own hooks stay.`,
+        partial: "Some of Vibeflo's Codex hooks are missing: switch on to add them again.",
+        off: `Vibeflo hears nothing from Codex until this is on. It adds hooks to ${s.codexFile} (a backup is kept); your own hooks stay. Needs curl (built into Windows 10 and 11). Early support.`,
+        error: `${s.codexFile} isn't valid Codex hooks (bad JSON or an unexpected layout), so Vibeflo won't touch it. Fix it, then reopen Settings.`,
+      }[s.codex], s.codex === "on", (v) => act("setCodex", v), s.codex !== "error")),
     section("Music",
       choose("pack", "Pack", "the level dial: + harder, − softer", s.packs.map((p) => [p.name, p.level === null ? p.name : `${p.level > 0 ? "+" : ""}${p.level}  ${p.name}`]), s.pack, (v) => act("setPack", v)),
       ownMixRow(s),

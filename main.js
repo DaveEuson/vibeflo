@@ -13,6 +13,7 @@ const sessions = require("./sessions");
 const coach = require("./coach");
 const sessionlog = require("./sessionlog");
 const hooks = require("./hooks");
+const codex = require("./codex");
 const updater = require("./updater");
 const flexport = require("./flexport");
 const lyrics = require("./lyrics");
@@ -50,6 +51,7 @@ const AIMS = new Set(["match", "lift"]);
 // the single-instance lock (so a running Vibeflo isn't asked to quit by this).
 if (process.argv.includes("--remove-hooks")) {
   try { hooks.set(false); } catch (e) { console.warn(`claude code: couldn't remove hooks (${e.message})`); }
+  try { hooks.codex.set(false); } catch (e) { console.warn(`codex: couldn't remove hooks (${e.message})`); }
   process.exit(0);
 }   // Electron may make an empty one by itself
 
@@ -370,8 +372,8 @@ ipcMain.on("widget:update", (e) => { if (fromWidget(e)) updatePacks(); });
 // Settings window: shows the tray's view model (pushed on every refreshTray) and calls actions by name.
 // Only the names below, each with its arguments checked here; nothing it sends is a path.
 // Claude Code's hooks to Vibeflo (Settings → Claude Code): "on", "partial", "off" or "error"; read again whenever Settings opens
-let claudeHooks = "off";
-const checkHooks = () => { claudeHooks = hooks.status(); };
+let claudeHooks = "off", codexHooks = "off";
+const checkHooks = () => { claudeHooks = hooks.status(); codexHooks = hooks.codex.status(); };
 function openSettings() {
   checkHooks();
   if (settingsWin) { settingsWin.show(); settingsWin.focus(); refreshTray(); return; }
@@ -388,6 +390,11 @@ const FROM_SETTINGS = {
   setClaude: (v) => {
     try { hooks.set(bool(v)); console.log(`claude code: hooks ${bool(v) ? "added to" : "taken out of"} ${hooks.file()}`); }
     catch (e) { console.warn(`claude code: couldn't change ${hooks.file()} (${e.message})`); notice = { text: "Couldn't change Claude Code's settings" }; }
+    checkHooks(); refreshTray();
+  },
+  setCodex: (v) => {
+    try { hooks.codex.set(bool(v)); console.log(`codex: hooks ${bool(v) ? "added to" : "taken out of"} ${hooks.codex.file()}`); }
+    catch (e) { console.warn(`codex: couldn't change ${hooks.codex.file()} (${e.message})`); notice = { text: "Couldn't change Codex's hooks" }; }
     checkHooks(); refreshTray();
   },
   setMuted: (v) => actions.setMuted(bool(v)),
@@ -472,7 +479,7 @@ function refreshTray() {   // tray + widget views
   const view = {
     nowPlaying: settings.muted ? "Muted" : `Now spinning ${settings.pack}: ${label}`, baseline: baselineLabel(),
     sessions: sessions.view(), intensity: settings.modelIntensity ? intensityOf(sessions.lead()).label : null, outputs: { midiOut: settings.midiOut, midiBuiltin: settings.midiBuiltin, midiPorts, audioOut: settings.audioOut, audioDevices },
-    playing: m.active, muted: settings.muted, pack: settings.pack, packs: packs(), claude: claudeHooks, claudeFile: hooks.file(),
+    playing: m.active, muted: settings.muted, pack: settings.pack, packs: packs(), claude: claudeHooks, claudeFile: hooks.file(), codex: codexHooks, codexFile: hooks.codex.file(),
     project: leadCwd() ? { name: path.basename(leadCwd()), pack: settings.projectPacks[leadCwd()] ?? null } : null, projectStyle: settings.projectStyle,
     mix: settings.mix, mixDefault: MIX_DEFAULT, packCatalog: settings.packCatalog, appUpdates: settings.appUpdates, version: app.getVersion(), updateReady: updater.ready(), ownMix: settings.ownMix, ownReady: settings.ownSeed !== null, mixing: mixJob ? { done: mixJob.done, total: mixJob.total } : null,
     hotkeys: settings.hotkeys, hotkeyList: HOTKEYS.map(([keys, label], i) => ({ keys: keysLabel(hotkeysOn[i] ?? C_A + keys[0]), label, taken: settings.hotkeys && !hotkeysOn[i] })), canUp: !!packStep(1), canDown: !!packStep(-1),
@@ -637,9 +644,9 @@ function push(log = false) {
 const sendOutput = () => engine?.webContents.send("output", settings.muted || previewing ? 0 : settings.volume);
 
 // M1 field check: log event shape only — never prompt text, tool input or tool output.
-function logPayload(p) {
+function logPayload(p, extra) {
   const rec = {
-    t: new Date().toISOString(), event: p.hook_event_name, keys: Object.keys(p).sort(),
+    ...extra, t: new Date().toISOString(), event: p.hook_event_name, keys: Object.keys(p).sort(),
     session_id: p.session_id, agent_id: p.agent_id, tool_name: p.tool_name, effort: typeof p.effort === "string" ? p.effort : undefined,
     notification_type: p.notification_type, cwd: p.cwd, transcript_path: p.transcript_path,
   };
@@ -719,7 +726,8 @@ function startServer() {
   const server = http.createServer((req, res) => {
     // Host check blocks web pages (DNS rebinding) from posting fake events.
     // Host check blocks DNS rebinding; browsers send Origin on every POST (even no-cors), Claude Code never does.
-    if (req.method !== "POST" || req.url !== "/hook" || !HOSTS.has(req.headers.host) || req.headers.origin !== undefined) { res.writeHead(404).end(); return; }
+    if (req.method !== "POST" || (req.url !== "/hook" && req.url !== "/hook/codex") || !HOSTS.has(req.headers.host) || req.headers.origin !== undefined) { res.writeHead(404).end(); return; }
+    const fromCodex = req.url === "/hook/codex";
     const chunks = []; let size = 0;
     req.on("data", (c) => { size += c.length; if (size <= MAX_BODY) chunks.push(c); });
     req.on("end", () => {
@@ -727,8 +735,13 @@ function startServer() {
       if (size > MAX_BODY) return;
       let p; try { p = JSON.parse(Buffer.concat(chunks)); } catch { return; }
       if (!wellFormed(p)) return;
+      if (fromCodex) {   // log what Codex really sent (key names and types only), then speak Claude Code's shape from here on
+        logPayload(p, { src: "codex", response: p.tool_response === undefined ? undefined : codex.shapeOf(p.tool_response) });
+        p = codex.normalise(p);
+        if (!p) return;
+      }
       if (typeof p.cwd === "string" && path.resolve(p.cwd).toLowerCase() === lyricsCwd().toLowerCase()) return;   // our own lyrics call, not you working
-      logPayload(p);
+      if (!fromCodex) logPayload(p);
       if (settings.coach) coach.onHook(p);   // frustration signals; reads the prompt text in memory only
       noteActivity();
       transcript.watch(p.transcript_path);
