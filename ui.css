@@ -17,5 +17,9 @@ body.app { margin: 0; background: var(--bg); color: var(--fg); font: 13px/1.35 s
 .app select:disabled, .app button:disabled { cursor: default; opacity: 0.45; }
 .app :focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .app .sub { margin-top: 2px; color: var(--dim); font-size: 12px; }
+/* a thing that stops the app working until it's fixed (Settings: not connected), with its fix beside it */
+.app .callout { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; padding: 8px 12px; background: var(--chip); border-left: 3px solid var(--accent); border-radius: var(--r-ctl); }
+.app .callout button { flex: none; background: var(--accent); color: var(--on-accent); font-weight: 500; }
+.app .callout button:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
 .i { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }   /* line icons: one set, one stroke */
 .i .f { fill: currentColor; stroke: none; }

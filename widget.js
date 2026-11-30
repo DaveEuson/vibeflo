@@ -54,7 +54,9 @@ vt.onState((s) => {
   if (g) {
     $("chipText").textContent = g.text;
     $("chipYes").innerHTML = CHIP_ICON[g.icon] ?? ""; if (!CHIP_ICON[g.icon]) $("chipYes").textContent = g.icon;
-    $("chipYes").setAttribute("aria-label", g.kind === "notice" ? "Play it" : g.icon === "▲" ? "Yes, push it" : "Yes, bring it down");
+    $("chipYes").setAttribute("aria-label", g.kind === "warn" ? "Fix in Settings" : g.kind === "notice" ? "Play it" : g.icon === "▲" ? "Yes, push it" : "Yes, bring it down");
+    $("chipNo").setAttribute("aria-label", g.kind === "warn" ? "Hide this warning" : "No thanks");
+    chip.title = g.title ?? "";
   }
   $("rec").hidden = !s.recording;
   $("recbtn").setAttribute("aria-pressed", String(!!s.recording));

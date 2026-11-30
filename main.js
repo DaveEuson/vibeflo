@@ -373,7 +373,16 @@ ipcMain.on("widget:update", (e) => { if (fromWidget(e)) updatePacks(); });
 // Only the names below, each with its arguments checked here; nothing it sends is a path.
 // Claude Code's hooks to Vibeflo (Settings → Claude Code): "on", "partial", "off" or "error"; read again whenever Settings opens
 let claudeHooks = "off", codexHooks = "off";
-const checkHooks = () => { claudeHooks = hooks.status(); codexHooks = hooks.codex.status(); };
+let warnDismissed = null;   // the widget's "not connected" chip, closed with ×: it stays shut for this warning, and comes back if it changes or clears and returns
+const checkHooks = () => { claudeHooks = hooks.status(); codexHooks = hooks.codex.status(); if (!connectWarn()) warnDismissed = null; };
+// Why Vibeflo may be deaf, as a short line for the tray, widget and Settings (null = fine). Codex is optional: off is
+// fine as long as Claude Code is on; only a half-installed Codex warns. Codex alone being on is fine too.
+function connectWarn() {
+  if (claudeHooks === "partial") return "Claude Code hooks are incomplete";
+  if (claudeHooks === "error") return "Claude Code's settings can't be read";
+  if (codexHooks === "partial") return "Codex hooks are incomplete";
+  return claudeHooks !== "on" && codexHooks !== "on" ? "Not connected to Claude Code" : null;
+}
 function openSettings() {
   checkHooks();
   if (settingsWin) { settingsWin.show(); settingsWin.focus(); refreshTray(); return; }
@@ -475,9 +484,10 @@ function noteActivity(now = Date.now()) {
 }
 
 function refreshTray() {   // tray + widget views
-  const m = mood.snapshot(), label = settings.muted ? "Stopped" : m.active ? VIBE_LABEL[m.vibe] : "Waiting for Claude";
+  const warn = connectWarn();
+  const m = mood.snapshot(), label = settings.muted ? "Stopped" : m.active ? VIBE_LABEL[m.vibe] : warn ? "Not connected" : "Waiting for Claude";
   const view = {
-    nowPlaying: settings.muted ? "Muted" : `Now spinning ${settings.pack}: ${label}`, baseline: baselineLabel(),
+    warn, nowPlaying: settings.muted ? "Muted" : `Now spinning ${settings.pack}: ${label}${warn && m.active ? ` · ${warn}` : ""}`, baseline: baselineLabel(),
     sessions: sessions.view(), intensity: settings.modelIntensity ? intensityOf(sessions.lead()).label : null, outputs: { midiOut: settings.midiOut, midiBuiltin: settings.midiBuiltin, midiPorts, audioOut: settings.audioOut, audioDevices },
     playing: m.active, muted: settings.muted, pack: settings.pack, packs: packs(), claude: claudeHooks, claudeFile: hooks.file(), codex: codexHooks, codexFile: hooks.codex.file(),
     project: leadCwd() ? { name: path.basename(leadCwd()), pack: settings.projectPacks[leadCwd()] ?? null } : null, projectStyle: settings.projectStyle,
@@ -555,11 +565,15 @@ function makeSong(block, auto) {
 }
 let songJob = null;
 
-// What the chip above the widget shows: a coach suggestion first, else a notice (song ready, recording saved).
+// What the chip above the widget shows: a coach suggestion first, then a notice (song ready, recording saved), then
+// the "not connected" warning (short enough for the chip; the full line is its tooltip). Fix opens Settings.
+const WARN_CHIP = { "Not connected to Claude Code": "Not connected", "Claude Code's settings can't be read": "Can't read settings" };
 function chipNow() {
   const s = settings.coach && coach.suggestion();
   if (s) return { kind: "coach", text: s.text, icon: s.dir > 0 ? "▲" : "▼", applied: !!s.applied };
   if (notice) return { kind: "notice", text: notice.text, icon: notice.file ? "▶" : "✓" };
+  const w = connectWarn();
+  if (w && w !== warnDismissed) return { kind: "warn", text: WARN_CHIP[w] ?? "Hooks incomplete", title: w, icon: "Fix" };
   return null;
 }
 
@@ -1083,6 +1097,8 @@ ipcMain.on("chip", (e, answer) => {
   if (c.kind === "coach") {
     const s = coach.suggestion();
     if (answer === "yes" && !s.applied) actions.levelStep(s.dir); else coach.dismiss();
+  } else if (c.kind === "warn") {
+    if (answer === "yes") openSettings(); else warnDismissed = connectWarn();
   } else {
     if (answer === "yes" && notice.file) shell.openPath(notice.file);
     notice = null;
@@ -1149,6 +1165,7 @@ app.whenReady().then(async () => {
     setTimeout(() => engine?.webContents.reload(), 1000);
   });
   engine.loadFile("engine.html");
+  checkHooks();   // before the first view, so "not connected" isn't flashed (or missed) at start-up
   startServer();
   startTyping();
   applyHotkeys();
@@ -1160,7 +1177,9 @@ app.whenReady().then(async () => {
   if (process.env.VIBEFLO_OPEN === "gallery") openGallery();   // for testing: these windows without the tray
   if (process.env.VIBEFLO_OPEN === "settings" || (firstRun && hooks.status() !== "on")) openSettings();   // first run: Settings opens on Connect Claude Code
   tts.voices().then((v) => { voiceList = v; refreshTray(); }).catch((err) => console.warn(`voices: none found (${err.message})`));
+  let hookTick = 0;
   setInterval(() => {
+    if (++hookTick % 30 === 0) { const was = connectWarn(); checkHooks(); if (connectWarn() !== was) refreshTray(); }   // hooks edited outside the app
     const energyOf = transcript.poll();
     if (sessions.tick()) { leadChanged(); refreshTray(); }
     mood.setTokenEnergy(energyOf(sessions.lead()?.transcript));

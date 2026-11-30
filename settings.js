@@ -62,6 +62,8 @@ function render(s) {
 
   $("main").replaceChildren(
     section("Coding tools",
+      s.warn ? el("div", { className: "callout", role: "alert" }, el("span", { textContent: `${s.warn}. The music can't follow your work until it is.` }),
+        s.claude !== "on" && s.claude !== "error" ? button("fix", s.claude === "partial" ? "Repair" : "Connect Claude Code", () => act("setClaude", true)) : null) : null,
       toggle("claude", "Connect Claude Code", {
         on: `Claude Code tells Vibeflo what it's doing (hooks in ${s.claudeFile}). Your own hooks stay.`,
         partial: "Some of Vibeflo's hooks are missing: switch on to add them again.",

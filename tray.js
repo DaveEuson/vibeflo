@@ -48,6 +48,7 @@ function createTray(actions) {
     tray.setToolTip(`Vibeflo: ${s.nowPlaying}`);
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: s.nowPlaying, enabled: false },
+      ...(s.warn ? [{ label: `${s.warn}: fix in Settings…`, click: actions.openSettings }] : []),
       { label: `${MODE_LABEL[ss.mode]}: ${ss.lead ?? "no session yet"}${s.intensity ? ` (${s.intensity})` : ""}`, enabled: false },
       ...(ss.band.length ? [{ label: `Band: ${ss.band.join(", ")}${ss.silent ? ` (+${ss.silent} silent)` : ""}`, enabled: false }] : []),
       { label: s.baseline, enabled: false },
