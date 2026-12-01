@@ -1,4 +1,5 @@
-// npm run release: builds the installer (npm run dist), then uploads it to a DRAFT GitHub release vX.Y.Z with the files
+// npm run release: builds the installer (npm run dist), then uploads it to a DRAFT GitHub release vX.Y.Z (made here, or the
+// one the Mac build workflow already filled) with the files
 // the in-app updater reads (latest.yml, the .blockmap). Nobody gets it until you publish the draft on GitHub.
 // Bump "version" in package.json first, commit and push. Needs the GitHub CLI (gh), signed in. The release is tagged at the
 // commit you are on (it must be pushed and the tree clean, so the installer was built from what the tag holds).
@@ -21,6 +22,21 @@ if (missing.length) fail(`missing: ${missing.join(", ")} (run npm run dist)`);
 const yml = fs.readFileSync(path.join(dist, "latest.yml"), "utf8");
 if (/^version: (.+)$/m.exec(yml)?.[1].trim() !== version) fail(`dist/latest.yml isn't for ${version}: run npm run dist`);
 
-execFileSync("gh", ["release", "create", `v${version}`, "--repo", `${build.publish.owner}/${build.publish.repo}`, "--draft", "--target", sha,
-  "--title", `Vibeflo ${version}`, "--generate-notes", ...files], { stdio: "inherit" });
-console.log(`draft release v${version} made: check it on GitHub, then publish it`);
+// A draft for this version may exist already (the Mac build workflow can attach its .dmg files first): add the Windows
+// files to it and move its tag to this commit. A published release is never touched.
+const repo = `${build.publish.owner}/${build.publish.repo}`, tag = `v${version}`;
+let existing = null;
+try { existing = JSON.parse(execFileSync("gh", ["release", "view", tag, "--repo", repo, "--json", "isDraft,targetCommitish,assets"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })); }
+catch { /* no release for this tag yet */ }
+
+if (!existing) {
+  execFileSync("gh", ["release", "create", tag, "--repo", repo, "--draft", "--target", sha, "--title", `Vibeflo ${version}`, "--generate-notes", ...files], { stdio: "inherit" });
+  console.log(`draft release ${tag} made: check it on GitHub, then publish it`);
+} else {
+  if (!existing.isDraft) fail(`${tag} is already published: bump "version" in package.json for a new release`);
+  const others = existing.assets.map((a) => a.name).filter((n) => !files.some((f) => path.basename(f) === n));
+  if (existing.targetCommitish !== sha && others.length) console.warn(`note: the draft points at ${existing.targetCommitish.slice(0, 7)}, not this commit; its other files (${others.join(", ")}) were built from there. Rebuild them if that commit is older.`);
+  execFileSync("gh", ["release", "edit", tag, "--repo", repo, "--target", sha], { stdio: "inherit" });
+  execFileSync("gh", ["release", "upload", tag, "--repo", repo, "--clobber", ...files], { stdio: "inherit" });
+  console.log(`Windows files added to the draft release ${tag}: check it on GitHub, then publish it`);
+}
