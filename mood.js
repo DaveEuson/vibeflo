@@ -71,6 +71,14 @@ function onHook(p, isLead = true, now = Date.now()) {
   derive(now);
 }
 
+// A shell command that finished inside main.js's grace window: too quick to play a sound or raise the tension, but it is
+// still work, so it counts toward pace (and keeps a build going) like any other command. Its PostToolUse comes after.
+function quickShell(isLead = true, now = Date.now()) {
+  if (!isLead) return;
+  calls.push([now, "shell"]);
+  if (now - lastEdit < BUILD_HOLD_MS) lastEdit = now;
+}
+
 function setTokenEnergy(v) { tokenEnergy = clamp(v); }
 function setIntensity(v) { intensity = clamp(v); }
 function setBaseline(b) { base = { energy: clamp(b.energy), tension: clamp(b.tension) }; derive(Date.now()); }
@@ -148,4 +156,4 @@ const waiting = (sid) => ducking.has(sid ?? "");
 // Any Claude event in the last two minutes: "working", as opposed to music left playing with the widget's Play.
 const claudeActive = (now = Date.now()) => now - lastHook < 120000;
 
-module.exports = { isShell, claudeActive, waiting, explain, onHook, hitFor, setTokenEnergy, setIntensity, setBaseline, setManual, input, tick, snapshot };
+module.exports = { isShell, claudeActive, waiting, explain, onHook, quickShell, hitFor, setTokenEnergy, setIntensity, setBaseline, setManual, input, tick, snapshot };

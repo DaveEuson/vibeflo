@@ -770,7 +770,10 @@ function startServer() {
         graced.set(id, setTimeout(() => { graced.delete(id); if (!mood.waiting(p.session_id)) react(p); }, GRACE_MS));
         return;
       }
-      if (graced.has(id)) { clearTimeout(graced.get(id)); graced.delete(id); }   // finished (or failed) inside the window
+      if (graced.has(id)) {   // finished (or failed) inside the window: no sound for the start, but it counts toward pace
+        clearTimeout(graced.get(id)); graced.delete(id);
+        mood.quickShell(sessions.voiceOf(p.session_id) === 0);
+      }
       react(p);
     });
   });

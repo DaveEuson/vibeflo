@@ -12,7 +12,9 @@ Windows 10/11 (x64); macOS (Apple Silicon and Intel) is early and still untested
 
 **macOS (early):** download `Vibeflo-<version>-arm64.dmg` (Apple Silicon) or `-x64.dmg` (Intel) from Releases and drag Vibeflo to Applications. The app isn't notarized, so macOS will refuse to open it at first: open **System Settings → Privacy & Security** and choose **Open Anyway** (or run `xattr -cr /Applications/Vibeflo.app` once). Grant **Accessibility** when asked so your typing can play along; decline and Vibeflo runs on Claude events only. Vibeflo lives in the menu bar. There are no automatic updates on macOS yet, and there is no uninstaller: switch **Connect Claude Code** off in Settings before you delete the app, so its hooks come out of `~/.claude/settings.json`.
 
-Vibeflo lives in the system tray. The installer is about 300 MB because it carries the instrument recordings for three packs (lofi, ambient, drum & bass); ten more packs download from the widget's genre menu when you ask for them.
+Vibeflo lives in the system tray. The installer is about 270 MB because it carries the instrument recordings for three packs (lofi, ambient, drum & bass); ten more packs download from the widget's genre menu when you ask for them.
+
+**Disk space:** installed, Vibeflo takes about 650 MB, and your own mix adds about 40 MB with ffmpeg or roughly 350 MB without it. Have at least 1 GB free before you install, plus room for the installer itself (you can delete it afterwards). With too little space the installer stops with "error writing to file".
 
 **Optional:** install [ffmpeg](https://ffmpeg.org/) and put it on your PATH. Vibeflo re-renders every pack for your computer in the background ("your own mix"); with ffmpeg the loops are compact Ogg files, without it they are WAV and about ten times larger. Settings → Music → **Your own mix** turns it off.
 

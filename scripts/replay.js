@@ -2,7 +2,7 @@
 // For tuning mood.js by reading numbers instead of waiting for a real session.
 //
 //   node scripts/replay.js                      every built-in scenario
-//   node scripts/replay.js spiral               one scenario (smooth | spiral | flake | search | dig | shells | think)
+//   node scripts/replay.js spiral               one scenario (smooth | spiral | flake | search | dig | shells | think | quick)
 //   node scripts/replay.js latest               your newest recorded session (or a path to a .jsonl block)
 //   node scripts/replay.js spiral --vs old.js   side by side with another mood.js (e.g. `git show HEAD:mood.js > old.js`)
 //   node scripts/replay.js --check              assert the behaviours below still hold (npm run mood:check)
@@ -35,6 +35,8 @@ const SCENARIOS = {
   shells: [[0, "prompt"], ...rep(4, "run", 24, 4), [110, "test"], [120, "stop"]],
   // a long think: Claude is working but nothing arrives for a while
   think: [[0, "prompt"], [60, "read"], [150, "edit"], [156, "edit"], [180, "stop"]],
+  // a burst of quick commands (each done inside the 1.5 s grace window, so none plays a sound): a stress test, a script
+  quick: [[0, "prompt"], ...rep(3, "quick", 30, 3), [100, "stop"]],
 };
 
 const bash = (command) => ({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } });
@@ -77,6 +79,7 @@ function run(modPath, events, end) {
     for (const [, kind, lead = true] of byT.get(t) ?? []) {
       hits.push(kind);
       if (kind === "key") { mood.input(now); continue; }
+      if (kind === "quick") { mood.quickShell?.(lead, now); mood.onHook({ session_id: "s", ...post("ls") }, lead, now); continue; }   // as main.js does: the start was silent
       for (const p of PAYLOADS[kind]()) mood.onHook({ session_id: "s", ...p }, lead, now);
     }
     mood.tick(now);
@@ -108,6 +111,7 @@ const CHECKS = {
   "reads with no edit count as searching": () => !run(mine, SCENARIOS.search, 80).some((x) => x.why.searching) && "never searching",
   "searching drops the beat, the next edit brings it back": () => { const r = run(mine, SCENARIOS.dig, 140); return !(r[99].v === "build" && r[109].v === "explore" && r[125].v === "build") && `vibes ${r[99].v}, ${r[109].v}, ${r[125].v} at 99, 109, 125 s`; },
   "a session that only runs commands still builds": () => { const r = run(mine, SCENARIOS.shells, 100); return r[60].e < 0.5 && `energy ${r[60].e} at 60 s`; },
+  "quick commands count toward pace, without tension": () => { const r = run(mine, SCENARIOS.quick, 110); return (r[60].why.pace < 0.5 || r[60].x > 0.1) && `pace ${r[60].why.pace}, tension ${r[60].x} at 60 s`; },
 };
 function check() {
   let bad = 0;
