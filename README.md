@@ -2,13 +2,15 @@
 
 A tray app that plays a live, generative soundtrack to your [Claude Code](https://claude.com/claude-code) sessions. The music follows what Claude is doing: reading and thinking stay soft, edits bring the beat in, a failing command turns it dark, a passing test or a commit gets a stinger. Your typing plays along in the song's key. When a work block ends, Vibeflo turns it into a short song that tells the story of the session.
 
-Windows 10/11 (x64). Free and open source (MIT). Vibeflo is an independent project: it is not made by or endorsed by Anthropic.
+Windows 10/11 (x64); macOS (Apple Silicon and Intel) is early and still untested on real Macs. Free and open source (MIT). Vibeflo is an independent project: it is not made by or endorsed by Anthropic.
 
 ## Install
 
 1. Download `Vibeflo-Setup-<version>.exe` from [Releases](https://github.com/DaveEuson/vibeflo/releases) and run it. It installs for your user only, no admin prompt.
 2. Windows SmartScreen will warn that the app is from an unknown publisher: the installer isn't code-signed yet. Choose **More info → Run anyway**.
 3. Settings opens on first run. Switch on **Connect Claude Code**: Vibeflo adds its hooks to `~/.claude/settings.json` (a backup is kept, your own hooks stay). Then start a Claude Code session.
+
+**macOS (early):** download `Vibeflo-<version>-arm64.dmg` (Apple Silicon) or `-x64.dmg` (Intel) from Releases and drag Vibeflo to Applications. The app isn't notarized, so macOS will refuse to open it at first: open **System Settings → Privacy & Security** and choose **Open Anyway** (or run `xattr -cr /Applications/Vibeflo.app` once). Grant **Accessibility** when asked so your typing can play along; decline and Vibeflo runs on Claude events only. Vibeflo lives in the menu bar. There are no automatic updates on macOS yet, and there is no uninstaller: switch **Connect Claude Code** off in Settings before you delete the app, so its hooks come out of `~/.claude/settings.json`.
 
 Vibeflo lives in the system tray. The installer is about 300 MB because it carries the instrument recordings for three packs (lofi, ambient, drum & bass); ten more packs download from the widget's genre menu when you ask for them.
 
@@ -34,6 +36,7 @@ Everything stays on your computer. The hook server listens on `127.0.0.1` only. 
 npm install
 npm start                    # run it
 npm run dist                 # build the Windows installer into dist/
+npm run dist:mac             # macOS disk images (needs a Mac; the "Mac build" GitHub workflow does it for you)
 ```
 
 `npm run demo` plays a fake session without Claude Code. `npm run release` builds the installer and uploads it to a *draft* GitHub release (needs the GitHub CLI).

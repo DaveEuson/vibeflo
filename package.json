@@ -17,6 +17,7 @@
     "install-hooks": "node scripts/install-hooks.js",
     "samples:trace": "node scripts/trace-samples.js",
     "dist": "electron-builder --config electron-builder.config.js --win nsis --publish never",
+    "dist:mac": "electron-builder --config electron-builder.config.js --mac dmg --arm64 --x64 --publish never -c.npmRebuild=false",
     "release": "npm run dist && node scripts/release.js"
   },
   "devDependencies": {
@@ -60,6 +61,16 @@
     "win": {
       "target": "nsis",
       "icon": "build/icon.ico"
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "build/icon.png",
+      "category": "public.app-category.music",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Vibeflo-${version}-${arch}.${ext}",
+      "extendInfo": { "LSUIElement": true }
     },
     "nsis": {
       "oneClick": true,

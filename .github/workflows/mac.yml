@@ -1,0 +1,37 @@
+# Builds the macOS disk images (Apple Silicon and Intel) on a GitHub macOS runner: there is no Mac to build on locally.
+# Run it from the Actions tab. Give it a release tag to attach the images to that (already existing) release; leave
+# the tag empty to just keep them as a downloadable artifact of the run. The app is ad-hoc signed, not notarized.
+name: Mac build
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing release tag to attach the .dmg files to (empty: keep as run artifacts only)"
+        required: false
+        default: ""
+permissions:
+  contents: write
+jobs:
+  dmg:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run mood:check
+      - run: npm run dist:mac
+      - run: ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vibeflo-mac
+          path: dist/*.dmg
+          if-no-files-found: error
+      - name: Attach to the release
+        if: inputs.release_tag != ''
+        env:
+          TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/*.dmg --clobber

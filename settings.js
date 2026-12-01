@@ -2,6 +2,7 @@
 // name (main checks the name and its arguments). Rebuilt on each change, keeping focus; held while the volume drags.
 const $ = (id) => document.getElementById(id);
 const act = (name, ...args) => vt.settingsDo(name, ...args);
+const MAC = /Mac/i.test(navigator.platform);
 let last = "", pending = null, dragging = false;
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null && k !== false)); return e; };
@@ -123,7 +124,8 @@ function render(s) {
       toggle("midiBuiltin", "Play built-in sounds with MIDI", null, o.midiBuiltin, (v) => act("setMidiBuiltin", v), !!o.midiOut),
       choose("audioOut", "Audio output", null, [["", "System default"], ...devices.map((d) => [d.id, d.name])], o.audioOut ?? "", (v) => act("setAudioOut", v))),
     section("Updates",
-      toggle("appUpdates", "Update Vibeflo", s.updateReady ? `Vibeflo ${s.updateReady} is downloaded: it installs when you quit (or Restart to update in the tray)`
+      MAC ? row("Update Vibeflo", `Vibeflo ${s.version} · no automatic updates on macOS yet: new versions are on GitHub`, null)
+      : toggle("appUpdates", "Update Vibeflo", s.updateReady ? `Vibeflo ${s.updateReady} is downloaded: it installs when you quit (or Restart to update in the tray)`
         : s.appUpdates ? `Vibeflo ${s.version} · checks GitHub for a new version every 6 hours, downloads it in the background and installs it when you quit`
         : `Vibeflo ${s.version} · no update checks: new versions are on GitHub`, s.appUpdates, (v) => act("setAppUpdates", v))),
     // the CC BY sets must be credited wherever credits show (see CREDITS.md)

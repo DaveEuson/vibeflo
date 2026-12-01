@@ -27,6 +27,7 @@ const check = () => { try { updater().checkForUpdates().catch(() => {}); } catch
 function set(on, changed = onChange) {
   onChange = changed;
   clearTimeout(first); clearInterval(timer); first = timer = null;
+  if (process.platform === "darwin") return;   // macOS only installs updates to a signed app, and ours isn't: new versions are downloaded by hand
   if (!on) ready = null;   // off: Settings and the tray stop offering a download that won't install
   if (!app.isPackaged && !TEST_URL) return;   // npm start: nothing to update
   if (au) au.autoInstallOnAppQuit = on && !TEST_URL;
