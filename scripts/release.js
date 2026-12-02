@@ -26,8 +26,10 @@ if (/^version: (.+)$/m.exec(yml)?.[1].trim() !== version) fail(`dist/latest.yml 
 // files to it and move its tag to this commit. A published release is never touched.
 const repo = `${build.publish.owner}/${build.publish.repo}`, tag = `v${version}`;
 let existing = null;
-try { existing = JSON.parse(execFileSync("gh", ["release", "view", tag, "--repo", repo, "--json", "isDraft,targetCommitish,assets"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })); }
-catch { /* no release for this tag yet */ }
+try { existing = JSON.parse(execFileSync("gh", ["release", "view", tag, "--repo", repo, "--json", "isDraft,targetCommitish,assets"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })); }
+catch (e) {   // only "not found" means there is no release yet; anything else (network, sign-in) must not make a second draft
+  if (!/release not found/i.test(String(e.stderr ?? ""))) fail(`couldn't check for an existing ${tag} release: ${String(e.stderr || e.message).trim()}`);
+}
 
 if (!existing) {
   execFileSync("gh", ["release", "create", tag, "--repo", repo, "--draft", "--target", sha, "--title", `Vibeflo ${version}`, "--generate-notes", ...files], { stdio: "inherit" });

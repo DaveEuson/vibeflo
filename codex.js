@@ -42,7 +42,8 @@ function normalise(p) {
       else if (EDIT.test(tool)) q.tool_name = "Edit";
       else return null;   // plans, MCP, sub-agents: nothing to play
       if (p.hook_event_name === "PostToolUse" && q.tool_name === "Bash" && failed(p.tool_response)) q.hook_event_name = "PostToolUseFailure";
-      if (p.hook_event_name === "PostToolUse" && q.tool_name === "Edit") return null;   // the music reacts to the edit starting
+      // An edit's PostToolUse plays nothing (the music reacts to the edit starting), but it still goes through: it is what
+      // ends the duck after you approve a patch (a PermissionRequest ducks the music until the session's next event).
       delete q.tool_response;
       return q;
     }

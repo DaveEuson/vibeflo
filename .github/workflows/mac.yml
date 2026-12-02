@@ -34,4 +34,7 @@ jobs:
         env:
           TAG: ${{ inputs.release_tag }}
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" dist/*.dmg --clobber
+        # a draft also moves to the commit these images were built from, so release.js can tell they're current
+        run: |
+          gh release upload "$TAG" dist/*.dmg --clobber
+          if [ "$(gh release view "$TAG" --json isDraft -q .isDraft)" = "true" ]; then gh release edit "$TAG" --target "$GITHUB_SHA"; fi

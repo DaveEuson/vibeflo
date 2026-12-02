@@ -64,8 +64,12 @@ const claude = make({
 
 // Codex. Shell and file edits only (Codex has no separate failure event: the route reads it from the shell result).
 // `|| exit 0`: with Vibeflo not running, curl's failure must not show up as a failing hook. async: never holds Codex up.
+// Windows: which shell Codex runs hooks in isn't documented, so the command uses nothing shell-specific: `curl.exe`, as
+// in Windows PowerShell `curl` means Invoke-WebRequest, and no `||`, which Windows PowerShell can't parse. The cost:
+// with Vibeflo not running, the (async) hook exits non-zero there.
 const CODEX_URL = `${URL}/codex`;
-const CODEX_CMD = `curl -s -m 2 -X POST -H "Content-Type: application/json" --data-binary "@-" ${CODEX_URL} || exit 0`;
+const CURL = `-s -m 2 -X POST -H "Content-Type: application/json" --data-binary "@-" ${CODEX_URL}`;
+const CODEX_CMD = process.platform === "win32" ? `curl.exe ${CURL}` : `curl ${CURL} || exit 0`;
 const TOOLS = "Bash|exec_command|apply_patch|Edit|Write";
 const codex = make({
   file: () => path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "hooks.json"),
