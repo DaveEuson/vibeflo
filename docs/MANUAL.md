@@ -11,7 +11,21 @@ npm install
 npm start
 ```
 
-The app connects Claude Code itself: Settings → **Claude Code** → Connect adds its http hooks to `~/.claude/settings.json` (backup: `settings.json.vibeflo.bak`) and takes them out again, and Settings opens there on first run. `npm run install-hooks` (`-- --remove` to undo) does the same from a terminal. Uninstalling the app takes the hooks out too, but an update leaves them in. If Vibeflo isn't running, Claude Code just skips the hooks; nothing waits on it.
+The app connects Claude Code itself: Settings → **Coding tools** → **Connect Claude Code** adds its http hooks to `~/.claude/settings.json` (backup: `settings.json.vibeflo.bak`) and takes them out again, and Settings opens there on first run. `npm run install-hooks` (`-- --remove` to undo) does the same from a terminal. Uninstalling the app takes the hooks out too, but an update leaves them in. If Vibeflo isn't running, Claude Code just skips the hooks; nothing waits on it.
+
+If Vibeflo can't hear Claude Code (hooks off, some missing, or `settings.json` unreadable), it says so: "Not connected" in the tray, a chip above the widget, and a banner in Settings with a button that fixes it. It checks again every 30 seconds, so a hand edit to `settings.json` shows up on its own.
+
+### Codex (early)
+
+Vibeflo can also follow [OpenAI Codex](https://developers.openai.com/codex). Settings → **Coding tools** → **Connect Codex** adds command hooks to `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`; backup: `hooks.json.vibeflo.bak`); your own hooks stay. Codex has no http hooks, so each hook runs `curl` to post the event to the app (`curl.exe` on Windows, built into Windows 10 and 11). The hooks are async: Codex never waits on them.
+
+1. Switch **Connect Codex** on.
+2. In Codex, run `/hooks` and trust Vibeflo's hooks. Codex doesn't run new hooks until you do, and it reminds you at start-up.
+3. Start working. The music follows prompts, shell commands, file edits (`apply_patch`), permission requests (the music ducks) and the end of a turn or an interrupt.
+
+What's different from Claude Code: Codex has no failure event, so a failing command is read from its result (an exit code or error flag). Token rate and model effort aren't read, and lyrics come from Claude Code transcripts only. Codex alone is enough to stop the "not connected" warning; a half-installed Codex warns.
+
+Codex support is early: it was built from OpenAI's hook docs and hasn't been checked against a long real session yet. On Windows, Codex's hook support itself has been patchy in some versions. If the music doesn't react, check that `/hooks` lists Vibeflo's hooks as trusted, then look at `hooks.jsonl` in the app data folder: Codex events are logged there with `"src":"codex"`. With Vibeflo closed, Codex may show the Windows hook as failed; that's harmless. Uninstalling the app takes the Codex hooks out too.
 
 Try it without Claude: `npm run demo` (one session) or `npm run demo -- --band` (three).
 
@@ -265,6 +279,6 @@ The **Outputs** section has:
 
 ## Privacy
 
-Everything stays on this machine. The hook server listens on 127.0.0.1 only and rejects other Host headers. `hooks.jsonl` in the app data folder records event shapes (event, tool name, ids, folder), never prompts, tool input or output. Bash commands are pattern-matched for tests/commits and not stored. Prompt text is pattern-matched in memory for frustration and then dropped: never logged, stored or sent anywhere. Check-in answers go to `settings.json` and `checkins.jsonl` there.
+Everything stays on this machine. The hook server listens on 127.0.0.1 only and rejects other Host headers. `hooks.jsonl` in the app data folder records event shapes (event, tool name, ids, folder), never prompts, tool input or output. For Codex events it also records the key names and value types of a tool's result, never the values, so the first real sessions show what Codex sends. Bash commands are pattern-matched for tests/commits and not stored. Prompt text is pattern-matched in memory for frustration and then dropped: never logged, stored or sent anywhere. Check-in answers go to `settings.json` and `checkins.jsonl` there.
 
 Lyrics are the one exception, and only once you turn them on. When a song is made, Vibeflo reads that block's words from Claude Code's own transcripts, in memory. Nothing is logged. The finished lyrics are kept with the song (MP3 tag, `.txt`, and `settings.json` for the FL export). With **Claude writes the lyrics** on, the key words and short phrases go to Anthropic through your `claude` command, the same place your session went.
