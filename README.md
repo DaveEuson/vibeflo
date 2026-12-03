@@ -1,6 +1,8 @@
 # Vibeflo
 
-A tray app that plays a live, generative soundtrack to your [Claude Code](https://claude.com/claude-code) sessions. The music follows what Claude is doing: reading and thinking stay soft, edits bring the beat in, a failing command turns it dark, a passing test or a commit gets a stinger. Your typing plays along in the song's key. When a work block ends, Vibeflo turns it into a short song that tells the story of the session.
+Hear what [Claude Code](https://claude.com/claude-code) is doing without watching the terminal. Vibeflo is a tray app that turns your sessions into a live soundtrack: the music dips when Claude is waiting for your permission, turns dark when commands keep failing, and winds down when the work is finished.
+
+In between it follows the work: reading and thinking stay soft, edits bring the beat in, a passing test or a commit gets a stinger. Your typing plays along in the song's key. When a work block ends, Vibeflo turns it into a short song that tells the story of the session.
 
 Windows 10/11 (x64); macOS (Apple Silicon and Intel) is early and still untested on real Macs. Free and open source (MIT). Vibeflo is an independent project: it is not made by or endorsed by Anthropic.
 
@@ -22,6 +24,7 @@ Vibeflo lives in the system tray. The installer is about 270 MB because it carri
 
 ## What you get
 
+- **Hear when Claude needs you:** the music dips for a permission prompt until you answer, and winds down when Claude finishes.
 - **A mood-driven soundtrack:** 13 packs from extreme-focus drones to drum & bass, one level dial from softer to harder, a DJ that mixes in new melodies and sections.
 - **Several sessions:** the session you last prompted leads, the others join as quieter instruments.
 - **Session songs:** a 2–4 minute MP3 per work block, with a timeline of the moments (struggle, breakthrough, commit). Optional lyrics and a sung vocal, both off by default.
