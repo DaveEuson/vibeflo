@@ -19,6 +19,27 @@ function apply(m) {
   live?.leadGain.gain.rampTo(mix.melody * (live.style.lead?.level ?? 1) * (m.vibe === "build" ? 0.4 + 0.5 * e : m.vibe === "explore" ? 0.15 + 0.3 * e : 0.12) * (1 - 0.6 * m.tension), RAMP);
   duck.gain.rampTo(m.duck ? 0.2 : 1, DUCK_RAMP);
   master.gain.rampTo(m.active ? 1 : 0, ACTIVE_RAMP);
+  sleepOrWake();
+}
+
+// ---- Sleep: with nothing to hear (silent or muted) for a while, suspend the audio context, so an idle Vibeflo
+// costs next to nothing. The transport runs on the context's clock, so it pauses with it and carries on from the
+// same beat; the master fade-in on waking hides the restart. Hits that arrive while asleep are dropped (silent anyway).
+const SLEEP_MS = (ACTIVE_RAMP + 8) * 1000;   // after the fade-out and the reverb tails
+let sleepTimer = null;
+const audible = () => gate.active && outLevel > 0;
+const asleep = () => Tone.getContext().rawContext.state === "suspended";
+function sleepOrWake() {
+  const raw = Tone.getContext().rawContext;
+  if (audible()) {
+    clearTimeout(sleepTimer); sleepTimer = null;
+    if (raw.state === "suspended") raw.resume().then(() => console.log("audio: awake"), (e) => console.warn(`audio: couldn't wake (${e.message})`));
+  } else if (!sleepTimer && raw.state === "running") {
+    sleepTimer = setTimeout(() => {
+      sleepTimer = null;
+      if (!audible() && raw.state === "running") raw.suspend().then(() => console.log("audio: asleep (nothing to hear)"));
+    }, SLEEP_MS);
+  }
 }
 
 // ---- Layer 2: hits. Instant, but always snapped to the grid and always in the pack's key. ----
@@ -391,6 +412,7 @@ function initHits(dest, manifest) {
 
 // h: { kind, voice } where voice 0 = lead session, 1..4 = band sessions.
 function hit({ kind, voice = 0 }) {
+  if (asleep()) return;   // nothing to hear: don't queue notes for the moment it wakes
   if (kind === "key") { pendingKeys++; return; }
   const phrase = PHRASES[kind]?.();
   if (!phrase || !live || (voice && !live.band[voice - 1])) return;
@@ -1027,7 +1049,7 @@ async function init() {
   // Tone on a native AudioContext (not its wrapper) so we can pick the output device and line MIDI up with audio.
   Tone.setContext(new Tone.Context(new AudioContext()));
   const out = new Tone.Gain(0).toDestination();   // user volume / mute (a setting, not mood)
-  vt.onOutput((g) => { outLevel = g; out.gain.rampTo(g, 0.3); });   // braces: returning the Param across the bridge throws
+  vt.onOutput((g) => { outLevel = g; out.gain.rampTo(g, 0.3); if (master) sleepOrWake(); });   // braces: returning the Param across the bridge throws
   vt.onMidiConfig((c) => { builtin = c.builtin; selectPort(c.port); });
   vt.onAudioOut((id) => {
     Tone.getContext().rawContext.setSinkId(id || "").then(() => console.log(`audio out: ${id || "system default"}`), (e) => console.warn(`audio out: ${e.message}; using default`));
@@ -1063,6 +1085,7 @@ async function init() {
   live.style = effectiveStyle();   // after the tension filter so hits stay clear, but still ducked and gated by master
   await Tone.start();
   transport.start();
+  sleepOrWake();   // quiet at start-up: sleep until the first event
   vt.onMood(apply);
   vt.onHit(hit);
   vt.onSound((cfg) => {

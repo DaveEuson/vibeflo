@@ -26,7 +26,16 @@ function show(which) {
   if (mascot) cycle = setInterval(() => show($("slot").className === "show-bop" ? "meter" : "bop"), CYCLE_MS);
 }
 
-function setPose() { $("bop").setAttribute("class", Date.now() < partyUntil ? "party" : pose); }
+function setPose() { $("bop").setAttribute("class", Date.now() < partyUntil ? "party" : pose); nap(); }
+
+// Idle for a while: Bop falls asleep and holds still (a transparent window that animates repaints every frame).
+const NAP_MS = 30000;
+let napTimer = null;
+function nap() {
+  const idle = pose === "idle" && Date.now() >= partyUntil;
+  if (!idle) { clearTimeout(napTimer); napTimer = null; document.body.classList.remove("asleep"); }
+  else if (!napTimer && !document.body.classList.contains("asleep")) napTimer = setTimeout(() => { napTimer = null; document.body.classList.add("asleep"); }, NAP_MS);
+}
 
 // s: { pack, label, sounding, vibe, energy, duck, bpm }
 vt.onState((s) => {

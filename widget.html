@@ -180,6 +180,7 @@
     @keyframes spin { 0% { transform: rotate(0); } 100% { transform: rotate(360deg); } }
     @keyframes jump { 0% { transform: translateY(0) scale(1.1, .9); } 35% { transform: translateY(-9px) scale(.95, 1.06); } 70% { transform: translateY(-6px); } 100% { transform: translateY(0); } }
     @keyframes sparkle { 0% { opacity: 0; transform: scale(.4); } 25% { opacity: 1; } 100% { opacity: 0; transform: scale(1.25); } }
+    body.asleep #bop * { animation-play-state: paused !important; }   /* long idle: Bop holds still, so the widget stops repainting */
     @media (prefers-reduced-motion: reduce) { #bop *, .meter i { animation: none !important; } .meter.on i { height: 12px; } }
   </style>
 </head>

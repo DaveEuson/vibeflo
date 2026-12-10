@@ -93,7 +93,16 @@ let engineReady = false, songBusy = false, notice = null, recStream = null, recF
 // there (added since the last render) plays the shipped one.
 const ownDir = () => path.join(app.getPath("userData"), "packs-own");
 const GEN = path.join(__dirname, "scripts", "make-placeholder-pack.js");
-const genStamp = () => { try { return Math.floor(fs.statSync(GEN).mtimeMs); } catch { return settings.ownStamp; } };   // the generator changed (new sounds): render again, same seed; no generator: never
+// The generator changed (new sounds): render again, same seed; no generator: never. Its code's contents, not file
+// times: inside the installed app every update has new times, and the dev build shares these settings, so times would
+// re-render everything after each update or dev run. New samples come with generator code that uses them.
+const genStamp = () => {
+  try {
+    const h = crypto.createHash("sha256");
+    for (const f of [GEN, path.join(__dirname, "scripts", "samples.js")]) h.update(fs.readFileSync(f));
+    return h.digest("hex").slice(0, 16);
+  } catch { return settings.ownStamp; }
+};
 const packDir = (name) => {
   const own = path.join(ownDir(), name);
   return settings.ownMix && settings.ownSeed !== null && fs.existsSync(path.join(own, "manifest.json")) ? own : shipDir(name);
