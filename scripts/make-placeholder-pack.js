@@ -203,17 +203,26 @@ function lofiSection(CH, v) {
   }
   keys = tremolo(wow(lowpass(lowpass(keys, 3400), 4200)), 4.5, 0.2);
 
-  const beat = L.buf();
+  // Lofi drums: lofi one-shots (samples/lofikit, CC0 from Freesound), placed by a lazy hand (a little late, the
+  // snare further back), soft ghost notes, kept soft and under the keys.
+  // Kick: deep, boomy and muffled: a low synth body under the sampled kick, everything above ~800 Hz filtered off.
+  // Hats: one hat on the off-beats only (the odd one left out), dark. Then a little sampler crunch over the kit.
+  const lofi = (kind, vel, len = 4) => S.hit("lofikit", new RegExp(`^${kind}`), vel, len);
+  const lk = (vel) => { const r = lofi("kick_a", vel), y = kick(60, 45, 0.3, vel), fn = (t) => 0.3 * r(t) + y(t); fn.kick = vel; return fn; };
+  const beat = L.buf(), drums = L.buf(), kicks = L.buf(), hats = L.buf(), hand = (s) => step(s) + humanize(), vary = (v0, d) => Math.min(1, v0 + d * rnd());
   for (let bar = 0; bar < 8; bar++) {
-    const t0 = bar * 4 * B, root = hz(CH[bar >> 1][0]);
-    for (const s of LOFI_KICKS[v][(bar + ALT) % 2]) L.voice(beat, t0 + step(s), 0.6, kitKick("lofi", 1));
-    for (const s of [4, 12]) L.voice(beat, t0 + step(s), 0.6, kitSnare("lofi", 0.75));
-    if (v % 2 && bar % 2) L.voice(beat, t0 + step(15), 0.5, kitSnare("lofi", 0.25));   // ghost note
-    for (let s = 0; s < 16; s += v === 3 ? 1 : 2) L.voice(beat, t0 + step(s), 0.25, kitHat("lofi", s % 4 ? 0.45 : 0.8));
+    const t0 = bar * 4 * B;
+    LOFI_KICKS[v][(bar + ALT) % 2].forEach((s, n) => L.voice(kicks, t0 + hand(s), 0.5, lk(n ? vary(0.65, 0.06) : 0.8)));
+    for (const s of [4, 12]) L.voice(drums, t0 + hand(s) + 0.022, 0.55, lofi("snare_a", vary(0.6, 0.05)));
+    for (const s of [3, 7, 11, 15]) if (rnd() > (v % 2 ? 0.3 : 0.6)) L.voice(drums, t0 + hand(s), 0.2, lofi("snare_b", vary(0.25, 0.05)));
+    for (const s of [2, 6, 10, 14]) if (rnd() < 0.8) L.voice(hats, t0 + hand(s), 0.25, lofi("hat_b2", 0.35, 0.2));
     L.voice(beat, t0, 1.5 * B, dbass(CH[bar >> 1][0], 1.5 * B, 1));   // upright bass
     L.voice(beat, t0 + step(10), B, dbass(CH[bar >> 1][0], B, 0.8));
   }
-  lowpass(beat, 7000);
+  mixInto(drums, lowpass(lowpass(kicks, 800), 1120));
+  mixInto(drums, lowpass(lowpass(hats, 3500), 4200), 0.8);
+  for (let i = 0; i < drums.length; i++) drums[i] = i % 2 ? drums[i - 1] : Math.round(drums[i] * 2048) / 2048;   // a little sampler crunch
+  mixInto(lowpass(beat, 7000), lowpass(drums, 6000), 0.8);
 
   return { ambient, keys, beat, resolve: resolveLayer(L, CH, v) };
 }
@@ -876,7 +885,7 @@ const PACKS = [
     layers: {
       ambient: { explore: [0.9, 0.7], build: [0.6, 0.45], resolve: [0.6, 0.6] },
       keys: { explore: [0.2, 0.7], build: [0.7, 0.85], resolve: [0.2, 0.2] },
-      beat: { explore: [0, 0.15], build: [0.35, 1] },
+      beat: { explore: [0, 0.12], build: [0.3, 0.8] },   // the drums sit back under the keys
       resolve: { resolve: [0.9, 0.9] },
     },
   },

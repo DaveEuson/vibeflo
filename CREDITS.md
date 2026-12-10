@@ -12,6 +12,7 @@ Vibeflo's packs are rendered from these instrument recordings. Each set's licenc
 - **Versilian Community Sample Library (VCSL)**, Versilian Studios: piano, vibraphone, kalimba, hi-hats, snares, claps, shakers, and the bass drum and organ. https://github.com/sgossner/VCSL
 - **VSCO-2 Community Edition**, Versilian Studios: violin and cello sections. https://github.com/sgossner/VSCO-2-CE
 - **Virtuosity Drums**, Versilian Studios and Karoryfer Samples: kick, snare, hi-hats. https://github.com/sfzinstruments/virtuosity_drums
+- **Lofi Drum Kit** by Sami_Kullström and **Lo Fi Drum Kit** by johnnypanic, on Freesound: the lofi kick, snares and hi-hat (samples/lofikit, see its SOURCES.md). https://freesound.org/people/Sami_Kullstr%C3%B6m/packs/29471/ and https://freesound.org/people/johnnypanic/packs/35984/
 - **Swirly Drums**, Karoryfer Samples: brushes, ride, hi-hat. https://github.com/sfzinstruments/karoryfer.swirly-drums
 - **Sneakybass**, Karoryfer Samples: upright bass. https://github.com/sfzinstruments/karoryfer.sneakybass
 - **Growlybass**, Karoryfer Samples: electric bass. https://github.com/sfzinstruments/karoryfer.growlybass

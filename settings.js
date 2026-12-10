@@ -134,7 +134,7 @@ function render(s) {
       row("Rhodes: jRhodes3d", "Samples are from jRhodes3d by Jeff Learman, CC BY 4.0 · github.com/sfzinstruments/jlearman.jRhodes3d", null),
       row("Grand piano: Salamander Grand Piano V3", "by Alexander Holm, CC BY 3.0", null),
       row("Software", "Electron, Tone.js, uiohook-napi and electron-updater (MIT) · lamejs for MP3 (LGPL-3.0, used unmodified) · see CREDITS.md", null),
-      row("Other recordings","Versilian VCSL and VSCO-2, Virtuosity Drums, Karoryfer Swirly Drums, Sneakybass and Growlybass: all public domain (CC0)", null)),
+      row("Other recordings","Versilian VCSL and VSCO-2, Virtuosity Drums, Karoryfer Swirly Drums, Sneakybass and Growlybass, lofi drum kits by Sami_Kullström and johnnypanic (Freesound): all public domain (CC0)", null)),
   );
 }
 
