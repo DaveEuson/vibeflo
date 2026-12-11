@@ -1,6 +1,6 @@
 // npm run release: builds the installer (npm run dist), then uploads it to a DRAFT GitHub release vX.Y.Z (made here, or the
 // one the Mac build workflow already filled) with the files
-// the in-app updater reads (latest.yml, the .blockmap). Nobody gets it until you publish the draft on GitHub.
+// the in-app updater reads (latest.yml, the .blockmap), plus bundled-packs.tar.gz for the Mac build workflow. Nobody gets it until you publish the draft on GitHub.
 // Bump "version" in package.json first, commit and push. Needs the GitHub CLI (gh), signed in. The release is tagged at the
 // commit you are on (it must be pushed and the tree clean, so the installer was built from what the tag holds).
 const path = require("path");
@@ -16,7 +16,10 @@ const sha = git("rev-parse", "HEAD");
 
 const dist = path.join(__dirname, "..", "dist");
 const exe = build.nsis.artifactName.replace("${version}", version).replace("${ext}", "exe");
-const files = [exe, `${exe}.blockmap`, "latest.yml"].map((f) => path.join(dist, f));
+// The bundled packs, for the Mac build workflow: packs/ is gitignored, so its fresh checkout has none.
+const bundled = build.files.map((f) => /^packs\/([^/]+)\/\*\*\/\*$/.exec(f)?.[1]).filter(Boolean);
+execFileSync("tar", ["-czf", "dist/bundled-packs.tar.gz", "-C", "packs", ...bundled], { cwd: path.join(__dirname, ".."), stdio: "inherit" });
+const files = [exe, `${exe}.blockmap`, "latest.yml", "bundled-packs.tar.gz"].map((f) => path.join(dist, f));
 const missing = files.filter((f) => !fs.existsSync(f));
 if (missing.length) fail(`missing: ${missing.join(", ")} (run npm run dist)`);
 const yml = fs.readFileSync(path.join(dist, "latest.yml"), "utf8");

@@ -22,6 +22,15 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run mood:check
+      - name: Bundled packs
+        # packs/ is gitignored; npm run release uploads the bundled ones to the release (no tag: the latest release)
+        env:
+          TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download $TAG --pattern bundled-packs.tar.gz --dir "$RUNNER_TEMP"
+          mkdir -p packs && tar -xzf "$RUNNER_TEMP/bundled-packs.tar.gz" -C packs
+          ls packs
       - run: npm run dist:mac
       - run: ls -la dist
       - uses: actions/upload-artifact@v4

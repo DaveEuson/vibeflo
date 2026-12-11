@@ -1157,6 +1157,7 @@ app.whenReady().then(async () => {
   // Still inside the last work block (restarted within 30 min)? Keep logging into it.
   if (settings.block?.file && Date.now() - settings.lastActivity <= BLOCK_GAP_MS) sessionlog.resume(settings.block.file);
   console.log(`payload log: ${logFile}\npack: ${settings.pack} (available: ${packs().map((p) => p.name).join(", ")})`);
+  if (!packs().length) { console.error("no music packs found: this build is missing packs/, so nothing can play"); notice = { text: "No music packs found: reinstall Vibeflo" }; }
   tray = createTray(actions);
   refreshTray();
   showWidget(settings.widget);
