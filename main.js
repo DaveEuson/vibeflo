@@ -494,7 +494,7 @@ function noteActivity(now = Date.now()) {
 
 function refreshTray() {   // tray + widget views
   const warn = connectWarn();
-  const m = mood.snapshot(), label = settings.muted ? "Stopped" : m.active ? VIBE_LABEL[m.vibe] : warn ? "Not connected" : "Waiting for Claude";
+  const m = mood.snapshot(), label = settings.muted ? "Stopped" : m.active ? VIBE_LABEL[m.vibe] : warn ? "Not connected" : "Waiting";
   const view = {
     warn, nowPlaying: settings.muted ? "Muted" : `Now spinning ${settings.pack}: ${label}${warn && m.active ? ` · ${warn}` : ""}`, baseline: baselineLabel(),
     sessions: sessions.view(), intensity: settings.modelIntensity ? intensityOf(sessions.lead()).label : null, outputs: { midiOut: settings.midiOut, midiBuiltin: settings.midiBuiltin, midiPorts, audioOut: settings.audioOut, audioDevices },
