@@ -35,9 +35,11 @@ Free and open source ([MIT](LICENSE)). Vibeflo is an independent project: it is 
 - 🎛️ **FL Studio export** of a song: stems, MIDI, and a project if you give it a template
 - 🔒 **Everything stays on your computer.** No account, no telemetry, and every extra has a switch
 
-## The widget
+## The menu bar and the widget
 
-A small pill sits on top of your other windows: play/stop, the pack, what the music is doing right now, and Bop, the DJ, who dances to it. Drag it anywhere; hover it for Settings and a button to hide it.
+Vibeflo lives in the menu bar (the system tray on Windows). Its menu has play/stop, shuffle, push it or bring it down, the genre (and more packs to download), volume, recording and your songs.
+
+For something to look at, tick **Floating widget** in that menu: a small pill on top of your other windows with play/stop, the pack, what the music is doing right now, and Bop, the DJ, who dances to it. Drag it anywhere; hover it for Settings and a button to hide it.
 
 <p align="center"><img src="docs/images/widget-states.png" alt="Four widget states: building while Claude edits, Bop holding out the headphones during a permission prompt, a celebration on a commit, and the Your set is ready chip at the end of a work block" width="100%"></p>
 
@@ -53,7 +55,7 @@ At the start of a work block Vibeflo asks three quick questions: how much energy
 
 ## Your session as a song
 
-When a work block ends, Vibeflo renders it as a 2–4 minute song, in the pack and mood the session actually had, and the widget tells you **Your set is ready**. The song gallery plays them back, filtered by project. Lyrics and a sung vocal are optional and off by default.
+When a work block ends, Vibeflo renders it as a 2–4 minute song, in the pack and mood the session actually had, and the menu (and the widget, if it's on) tells you **Your set is ready**. The song gallery plays them back, filtered by project. Lyrics and a sung vocal are optional and off by default.
 
 <p align="center"><img src="docs/images/songs.png" alt="The song gallery listing three session songs from the cart, checkout-api and docs-site projects" width="560"></p>
 

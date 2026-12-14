@@ -13,7 +13,7 @@ npm start
 
 The app connects Claude Code itself: Settings → **Coding tools** → **Connect Claude Code** adds its http hooks to `~/.claude/settings.json` (backup: `settings.json.vibeflo.bak`) and takes them out again, and Settings opens there on first run. `npm run install-hooks` (`-- --remove` to undo) does the same from a terminal. Uninstalling the app takes the hooks out too, but an update leaves them in. If Vibeflo isn't running, Claude Code just skips the hooks; nothing waits on it.
 
-If Vibeflo can't hear Claude Code (hooks off, some missing, or `settings.json` unreadable), it says so: "Not connected" in the tray, a chip above the widget, and a banner in Settings with a button that fixes it. It checks again every 30 seconds, so a hand edit to `settings.json` shows up on its own.
+If Vibeflo can't hear Claude Code (hooks off, some missing, or `settings.json` unreadable), it says so: "Not connected" in the tray, a chip above the widget (when it's on), and a banner in Settings with a button that fixes it. It checks again every 30 seconds, so a hand edit to `settings.json` shows up on its own.
 
 ### Codex (early)
 
@@ -94,7 +94,7 @@ At the start of a work block (first event after 30 min quiet), a 3-tap check-in 
 
 Packs that share a level are each a step: ▲▼, the hotkeys, the coach and auto-level move one pack at a time in the order above (within a level, the slower one first). Pick any pack directly from the widget's genre menu.
 
-**More packs (downloads):** the app ships three packs (lofi, ambient, dnb); the others download on request. Click the pack name on the widget: packs you don't have show ⬇ and their size; press it and the pack downloads, is checked against the catalog's SHA-256, and appears in the list (and on the dial). Downloaded packs live in `%APPDATA%\vibeflo\packs-dl` (`%APPDATA%\vibetunes\packs-dl` on installs from before the rename, which keep their old data folder). Settings → Music → **More packs** turns the catalog off (then nothing is fetched). Packs come from the public [vibeflo-packs](https://github.com/DaveEuson/vibeflo-packs) repo's latest release. To publish new ones: `node scripts/publish-packs.js` writes one `.vtpack` per pack plus `packs.json` to `dist-packs/`; attach them all to a new release there (`gh release create packs-vN dist-packs/* --repo DaveEuson/vibeflo-packs`) and the app picks it up. (For testing: `VIBEFLO_PACKS` points the app at another shipped-packs folder, `VIBEFLO_CATALOG` at another catalog, a `file:` URL allowed.)
+**More packs (downloads):** the app ships three packs (lofi, ambient, dnb); the others download on request. The tray's **Genre** menu lists them under **Download more** (it looks them up the first time you open it, so they show on the next open); on the widget, click the pack name: packs you don't have show ⬇ and their size. Press one and the pack downloads, is checked against the catalog's SHA-256, and appears in the list (and on the dial). Downloaded packs live in `%APPDATA%\vibeflo\packs-dl` (`%APPDATA%\vibetunes\packs-dl` on installs from before the rename, which keep their old data folder). Settings → Music → **More packs** turns the catalog off (then nothing is fetched). Packs come from the public [vibeflo-packs](https://github.com/DaveEuson/vibeflo-packs) repo's latest release. To publish new ones: `node scripts/publish-packs.js` writes one `.vtpack` per pack plus `packs.json` to `dist-packs/`; attach them all to a new release there (`gh release create packs-vN dist-packs/* --repo DaveEuson/vibeflo-packs`) and the app picks it up. (For testing: `VIBEFLO_PACKS` points the app at another shipped-packs folder, `VIBEFLO_CATALOG` at another catalog, a `file:` URL allowed.)
 
 Every pack has 12 sections: 8 minor and 4 bright. Half are variants: one of the pack's progressions with two chords swapped for others that do the same job, played with another section's patterns, and in lofi, house and bass with the two-bar kick and stab patterns flipped.
 
@@ -122,7 +122,7 @@ Each pack has its own default style. The DJ melody plays on the pack's own keybo
 
 **Shuffle every track** re-rolls melody, typing and mood each time the DJ mixes in a new track. **Shuffle now**, or the ⤨ button on the widget, does it right away and mixes in a new track from the next bar: a new part, a new melody, swept in on the filter. Shuffled picks last until the next shuffle or until you change an option. A melody or typing sound you set to **Off** stays off through shuffles. The options affect the live music only; session songs keep each pack's own style.
 
-Change level with ▲ (Push it) / ▼ (Bring it down) on the widget, or from the tray's **Level** menu. The new pack loads in the background and comes in at the next section boundary: the old section rings out while the new one fades in.
+Change level with ▲ (Push it) / ▼ (Bring it down) on the widget, from the tray's **Push it** / **Bring it down**, or pick a pack from the tray's **Genre** menu. The new pack loads in the background and comes in at the next section boundary: the old section rings out while the new one fades in.
 
 **Style per project** (Settings… → Music, on): each project keeps the pack you pick while it leads (the session you last prompted, by its folder). When it leads again, its pack mixes in at the next section. Projects you never picked a pack for keep whatever is playing. Auto-level moves aren't saved. **Forget** clears it. Saved in `settings.json` on this computer only.
 
@@ -130,11 +130,11 @@ Change level with ▲ (Push it) / ▼ (Bring it down) on the widget, or from the
 
 **Genre menu:** click the pack name on the widget (dnb, lofi, …) for a list of every pack with its level; pick one to switch.
 
-**Widget shortcuts:** hover the widget for two small buttons at its top right: ⚙ opens Settings…, × hides the widget (bring it back with Settings… → Floating widget).
+**Widget shortcuts:** hover the widget for two small buttons at its top right: ⚙ opens Settings…, × hides the widget (bring it back with the tray's **Floating widget**). The widget is off on a new install; tick **Floating widget** in the tray to show it.
 
 **Volume:** the widget's speaker button opens a slider above it (it closes by itself a few seconds after you stop). Scroll over the speaker or the slider to nudge it 5% at a time. The tray's **Volume** menu has presets and shows the current level.
 
-The coach suggests a step with a chip above the widget:
+The coach suggests a step with a chip above the widget, or a line near the top of the tray menu when the widget is off (click it to take the step):
 - **Working hard:** high energy for about 10 minutes suggests going harder.
 - **Quiet:** a long quiet spell suggests easing off.
 - **Frustrated:** tool failures, interrupting Claude, rapid short follow-ups, and prompt wording ("still broken", "why", shouting, "!!") add up to frustration. With your check-in set to **Lift me** it suggests easing off; with **Match me** it suggests pushing on.
@@ -145,7 +145,7 @@ Tap the arrow to accept or × to dismiss. After a suggestion it stays quiet for 
 
 **Song gallery** (tray → Songs → Song gallery…): your saved songs, newest first, filtered by project. Play one (the live music fades out while it plays, and comes back when you pause or close), drag the bar to seek, open its timeline and lyrics, show it in its folder, or delete it: after asking, its MP3, `.txt` and FL Studio folder go to the Recycle Bin.
 
-Everything is saved in `Music/Vibeflo` (the first launch after the rename moves `Music/VibeTunes` there). When one is ready, the chip above the widget says so; tap ▶ to play it.
+Everything is saved in `Music/Vibeflo` (the first launch after the rename moves `Music/VibeTunes` there). When one is ready, the chip above the widget says so; tap ▶ to play it. With the widget off, the tray menu shows it as **▶ Your set is ready**: click to play.
 
 - **Session song ("your set"):** when a work block ends (30 minutes without Claude), Vibeflo turns the whole block into a 2–4 minute track. The block needs at least 10 minutes of music.
   - It tells the block's story. The block is cut into stretches of about 5 active minutes, and each stretch becomes a section with a role:
@@ -204,7 +204,7 @@ Session logs live in the app data folder under `sessions/` (one file per work bl
 
 ## Settings: extras, real synths and audio output
 
-Tray → **Settings…** opens one window with every option, in sections: Claude Code, Music, Sound, Sessions, Songs and vocals, Extras, Hotkeys, Outputs, Updates, Credits. It follows changes made anywhere else (hotkeys, the widget, the tray) as they happen. The tray keeps the quick ones: Check in, Mute, Level, Shuffle now, Record, Songs, Volume.
+Tray → **Settings…** opens one window with every option, in sections: Claude Code, Music, Sound, Sessions, Songs and vocals, Extras, Hotkeys, Outputs, Updates, Credits. It follows changes made anywhere else (hotkeys, the widget, the tray) as they happen. The tray (the menu bar icon on a Mac) keeps the quick ones: Play/Stop, Shuffle now, Push it / Bring it down, Genre, Volume, Floating widget, Record, Songs, Check in.
 
 **Connect Claude Code** (Settings → Claude Code) adds or removes Vibeflo's hooks in Claude Code's settings file. It never touches your own hooks and won't overwrite a settings file it can't parse. **Update Vibeflo** (Settings → Updates, on) is the installed app's own update: it checks GitHub Releases 10 seconds after launch and every 6 hours, downloads a newer version in the background (only the changed blocks when it can) and installs it when you quit. It never restarts by itself; the tray's **Restart to update** does it when you choose. Off: no checks.
 
@@ -244,7 +244,7 @@ The **Outputs** section has:
 
 ## Packs
 
-`packs/<name>/manifest.json` plus WAVs. Pick one from the tray's Level menu. Give a pack a `"level"` (a whole number; today −3…+3) to put it on the dial; packs without one can still be picked.
+`packs/<name>/manifest.json` plus WAVs. Pick one from the tray's Genre menu. Give a pack a `"level"` (a whole number; today −3…+3) to put it on the dial; packs without one can still be picked.
 
 ```json
 {

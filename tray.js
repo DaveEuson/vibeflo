@@ -19,10 +19,10 @@ function png(size, px) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
 }
 
-// Four equalizer bars: tall while playing, flat when idle or muted.
+// Four equalizer bars: tall while playing, short when idle or muted (still tall enough to spot in a crowded menu bar).
 function icon(on) {
   const mac = process.platform === "darwin";
-  const H = on ? [7, 13, 10, 5] : [2, 2, 2, 2];
+  const H = on ? [7, 13, 10, 5] : [4, 6, 5, 3];
   const col = mac ? [0, 0, 0, 255] : on ? [245, 166, 35, 255] : [160, 160, 160, 255];
   const buf = png(32, (x, y) => {
     const gx = x >> 1, gy = y >> 1, bar = gx >> 2;
@@ -46,25 +46,33 @@ function createTray(actions) {
     const ss = s.sessions;
     tray.setImage(icon(s.playing && !s.muted));
     tray.setToolTip(`Vibeflo: ${s.nowPlaying}`);
-    tray.setContextMenu(Menu.buildFromTemplate([
+    const c = s.chip, mb = (n) => `${Math.round(n / 1e6)} MB`;
+    const menu = Menu.buildFromTemplate([
       { label: s.nowPlaying, enabled: false },
+      // the widget's chip, for when the widget is off: a coach suggestion (click to take it) or a notice (click to play the song)
+      ...(c?.kind === "coach" ? [{ label: c.applied ? c.text : `${c.icon} ${c.text}`, click: () => actions.chip("yes") }] : []),
+      ...(c?.kind === "notice" ? [{ label: c.icon === "▶" ? `▶ ${c.text}` : c.text, click: () => actions.chip("yes") }] : []),
       ...(s.warn ? [{ label: `${s.warn}: fix in Settings…`, click: actions.openSettings }] : []),
       { label: `${MODE_LABEL[ss.mode]}: ${ss.lead ?? "no session yet"}${s.intensity ? ` (${s.intensity})` : ""}`, enabled: false },
       ...(ss.band.length ? [{ label: `Band: ${ss.band.join(", ")}${ss.silent ? ` (+${ss.silent} silent)` : ""}`, enabled: false }] : []),
       { label: s.baseline, enabled: false },
       { type: "separator" },
-      { label: "Check in now…", click: actions.checkin },
-      { label: "Mute", type: "checkbox", checked: s.muted, click: (item) => actions.setMuted(item.checked) },
-      { label: "Level", submenu: [
-        ...s.packs.flatMap((p, i) => [
-          ...(p.level === null && s.packs[i - 1]?.level !== null && i > 0 ? [{ type: "separator" }] : []),   // packs off the dial (jazz) below a line
-          { label: p.level === null ? p.name : `${p.level > 0 ? "+" : ""}${p.level}   ${p.name}`, type: "radio", checked: p.name === s.pack, click: () => actions.setPack(p.name) },
-        ]),
-        { type: "separator" },
-        { label: "Push it (harder)", enabled: s.canUp, click: () => actions.levelStep(1) },
-        { label: "Bring it down (softer)", enabled: s.canDown, click: () => actions.levelStep(-1) },
-      ] },
+      // Same as the widget's play button: Stop mutes; Play unmutes and keeps playing with no agent activity, until stopped.
+      { label: s.playing && !s.muted ? "Stop" : "Play", click: actions.togglePlay },
       { label: "Shuffle now", click: actions.shuffleNow },
+      { label: "Push it (harder)", enabled: s.canUp, click: () => actions.levelStep(1) },
+      { label: "Bring it down (softer)", enabled: s.canDown, click: () => actions.levelStep(-1) },
+      { label: `Genre (${s.pack})`, submenu: s.packs.flatMap((p, i) => [
+        ...(p.level === null && s.packs[i - 1]?.level !== null && i > 0 ? [{ type: "separator" }] : []),   // packs off the dial (jazz) below a line
+        { label: p.level === null ? p.name : `${p.level > 0 ? "+" : ""}${p.level}   ${p.name}`, type: "radio", checked: p.name === s.pack, click: () => actions.setPack(p.name) },
+      ]).concat(
+        s.downloading ? [{ type: "separator" }, { label: `Downloading ${s.downloading.name}… ${s.downloading.pct}%`, enabled: false }]
+        : s.more === null ? [{ type: "separator" }, { label: "Looking for more packs…", enabled: false }]
+        : s.more?.length ? [{ type: "separator" }, { label: "Download more", enabled: false }, ...s.more.map((p) => ({ label: `⬇ ${p.name} (${mb(p.size)})`, click: () => actions.downloadPack(p.name) }))]
+        : []) },
+      { label: `Volume (${Math.round(s.volume * 100)}%)`, submenu: VOLUMES.map(([label, v]) => ({ label, type: "radio", checked: s.volume === v, click: () => actions.setVolume(v) })) },
+      { type: "separator" },
+      { label: "Floating widget", type: "checkbox", checked: s.widget, click: (item) => actions.setWidget(item.checked) },
       { label: "Record (MP3)", type: "checkbox", checked: s.recording, click: (item) => actions.setRecording(item.checked) },
       { label: "Songs", submenu: [
         { label: "Make your set from this session", sublabel: "the session as a song", click: actions.makeSongNow },
@@ -72,12 +80,14 @@ function createTray(actions) {
         { label: "Song gallery…", sublabel: "play, read and tidy your saved songs", click: actions.openGallery },
         { label: "Open songs folder", click: actions.openSongs },
       ] },
-      { label: `Volume (${Math.round(s.volume * 100)}%)`, submenu: VOLUMES.map(([label, v]) => ({ label, type: "radio", checked: s.volume === v, click: () => actions.setVolume(v) })) },
+      { label: "Check in now…", click: actions.checkin },
       { label: "Settings…", sublabel: "sound, sessions, vocals, hotkeys, outputs", click: actions.openSettings },
       { type: "separator" },
       ...(s.updateReady ? [{ label: `Restart to update (${s.updateReady})`, click: actions.installUpdate }] : []),
       { label: "Quit Vibeflo", click: actions.quit },
-    ]));
+    ]);
+    menu.on("menu-will-show", actions.trayOpened);
+    tray.setContextMenu(menu);
   }
   return { refresh };
 }

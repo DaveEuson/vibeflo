@@ -73,7 +73,7 @@ let engine, tray, widget, checkinWin, checkinTimer, galleryWin, settingsWin, log
 let previewing = false, galleryList = [];   // the song gallery: a song playing there (the live music fades out), and what it lists
 // the mixer: how loud each live group plays, 1 = as made. typing a touch down and vocal chops up are the shipped balance
 const MIX_DEFAULT = { music: 1, typing: 0.7, hits: 1, melody: 1, band: 1, chops: 1.5, bass: 1 };
-let settings = { pack: "lofi", volume: 0.8, muted: false, widget: true, widgetPos: null, checkin: null, lastActivity: 0, leadMode: "follow",
+let settings = { pack: "lofi", volume: 0.8, muted: false, widget: false, widgetPos: null, checkin: null, lastActivity: 0, leadMode: "follow",
   midiOut: null, midiBuiltin: false, audioOut: "", autoLevel: false,   // outputs: MIDI port name (null = off), audio device id ("" = system default)
   coach: true, autoSong: true, mascot: true, modelIntensity: true,   // extras, each switchable in Settings
   lyrics: false, lyricsClaude: false, vocals: false, liveVocals: false, callResponse: false, voice: "",
@@ -501,6 +501,8 @@ function refreshTray() {   // tray + widget views
     playing: m.active, muted: settings.muted, pack: settings.pack, packs: packs(), claude: claudeHooks, claudeFile: hooks.file(), codex: codexHooks, codexFile: hooks.codex.file(),
     project: leadCwd() ? { name: path.basename(leadCwd()), pack: settings.projectPacks[leadCwd()] ?? null } : null, projectStyle: settings.projectStyle,
     mix: settings.mix, mixDefault: MIX_DEFAULT, packCatalog: settings.packCatalog, appUpdates: settings.appUpdates, version: app.getVersion(), updateReady: updater.ready(), ownMix: settings.ownMix, ownReady: settings.ownSeed !== null, mixing: mixJob ? { done: mixJob.done, total: mixJob.total } : null,
+    chip: chipNow(), downloading: downloading && { name: downloading.name, pct: Math.floor(100 * downloading.got / downloading.size) },
+    more: !settings.packCatalog ? [] : catalog ? ((have) => catalog.filter((p) => !have.has(p.name)).map(({ name, size }) => ({ name, size })))(new Set(listPacks())) : catalogFailedAt ? [] : null,   // null: not fetched yet
     hotkeys: settings.hotkeys, hotkeyList: HOTKEYS.map(([keys, label], i) => ({ keys: keysLabel(hotkeysOn[i] ?? C_A + keys[0]), label, taken: settings.hotkeys && !hotkeysOn[i] })), canUp: !!packStep(1), canDown: !!packStep(-1),
     volume: settings.volume, widget: settings.widget, autoLevel: settings.autoLevel, coach: settings.coach, autoSong: settings.autoSong, mascot: settings.mascot, avatar: settings.avatar, modelIntensity: settings.modelIntensity, lyrics: settings.lyrics, lyricsClaude: settings.lyricsClaude, vocals: settings.vocals, liveVocals: settings.liveVocals, callResponse: settings.callResponse, voice: settings.voice, voices: voiceList, sound: settings.sound, soundNow, recording: !!recStream, lastSong: settings.lastSong?.title ?? null, flTemplate: fs.existsSync(flTemplate()),
   };
@@ -1097,26 +1099,31 @@ const actions = {
     leadChanged(); push(); refreshTray();
   },
   installUpdate: () => updater.install(),
+  // The chip, from the widget or the tray: "yes" (accept the suggestion / play the song) or "no" (dismiss).
+  chip(answer) {
+    const c = chipNow();
+    if (!c) return;
+    if (c.kind === "coach") {
+      const s = coach.suggestion();
+      if (answer === "yes" && !s.applied) actions.levelStep(s.dir); else coach.dismiss();
+    } else if (c.kind === "warn") {
+      if (answer === "yes") openSettings(); else warnDismissed = connectWarn();
+    } else {
+      if (answer === "yes" && notice.file) shell.openPath(notice.file);
+      notice = null;
+    }
+    refreshTray();
+  },
+  // More packs from the tray's Genre menu: the catalog is fetched when the menu opens (as the widget's genre menu does),
+  // so the list is there the next time it opens.
+  trayOpened() { if (settings.packCatalog && !(catalog && Date.now() - catalogAt < 3600 * 1000)) loadCatalog().then(refreshTray, (e) => console.warn(`pack catalog: ${e.message}`)); },
+  downloadPack(name) { if (typeof name === "string" && PACK_NAME.test(name) && !listPacks().includes(name)) downloadPack(name); },
   quit: () => app.quit(),
 };
 ipcMain.on("checkin:done", (e, a) => { if (checkinWin && e.sender === checkinWin.webContents) finishCheckin(a); });
 ipcMain.on("widget:toggle", (e) => { if (fromWidget(e)) actions.togglePlay(); });
 const fromWidget = (e) => e.sender === widget?.webContents;
-// Chip buttons: "yes" (accept the suggestion / play the song) or "no" (dismiss).
-ipcMain.on("chip", (e, answer) => {
-  const c = chipNow();
-  if (!fromWidget(e) || !c) return;
-  if (c.kind === "coach") {
-    const s = coach.suggestion();
-    if (answer === "yes" && !s.applied) actions.levelStep(s.dir); else coach.dismiss();
-  } else if (c.kind === "warn") {
-    if (answer === "yes") openSettings(); else warnDismissed = connectWarn();
-  } else {
-    if (answer === "yes" && notice.file) shell.openPath(notice.file);
-    notice = null;
-  }
-  refreshTray();
-});
+ipcMain.on("chip", (e, answer) => { if (fromWidget(e)) actions.chip(answer); });
 ipcMain.on("widget:level", (e, dir) => { if (e.sender === widget?.webContents && (dir === 1 || dir === -1)) actions.levelStep(dir); });
 // The DJ mixed in a new track: mark it with a drop.
 ipcMain.on("dj:track", (e) => { if (fromEngine(e) && settings.liveVocals) { const d = lyrics.dropOf(activePack); if (d) chop(d); } });
