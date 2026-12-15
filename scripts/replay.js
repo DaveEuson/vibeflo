@@ -112,6 +112,16 @@ const CHECKS = {
   "searching drops the beat, the next edit brings it back": () => { const r = run(mine, SCENARIOS.dig, 140); return !(r[99].v === "build" && r[109].v === "explore" && r[125].v === "build") && `vibes ${r[99].v}, ${r[109].v}, ${r[125].v} at 99, 109, 125 s`; },
   "a session that only runs commands still builds": () => { const r = run(mine, SCENARIOS.shells, 100); return r[60].e < 0.5 && `energy ${r[60].e} at 60 s`; },
   "quick commands count toward pace, without tension": () => { const r = run(mine, SCENARIOS.quick, 110); return (r[60].why.pace < 0.5 || r[60].x > 0.1) && `pace ${r[60].why.pace}, tension ${r[60].x} at 60 s`; },
+  "only running the tests or committing is a win": () => {
+    const want = {
+      win: ["npm test", "cd app && pnpm run test:unit", "npx vitest run", "CI=1 yarn jest --ci", "./node_modules/.bin/jest", "uv run pytest -q", "python -m pytest tests", "cargo test | tail -5", "./gradlew clean test", "docker compose run --rm app pytest"],
+      commit: ["git commit -m x", "git add -A && git commit -m \"fix; test\"", "git -C ../lib commit --amend --no-edit", "git -c user.name=x commit -m y"],
+      null: ["pip install pytest", "cat jest.config.js", "npm install -D vitest", "grep -r vitest src", "git log --grep=commit", "git show --stat # last commit", "git commit-tree abc", "echo npm test", "ls"],
+    };
+    const { hitFor } = require(mine), got = (c) => String(hitFor(post(c)));
+    const bad = Object.entries(want).flatMap(([hit, cmds]) => cmds.filter((c) => got(c) !== hit).map((c) => `"${c}" -> ${got(c)}, not ${hit}`));
+    return bad.length && bad.join("; ");
+  },
 };
 function check() {
   let bad = 0;

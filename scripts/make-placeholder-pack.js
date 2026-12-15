@@ -1009,7 +1009,10 @@ function mutate(ch, fams, rr) {
 const NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 const NOTE = { C: 0, "C#": 1, D: 2, Eb: 3, E: 4, F: 5, "F#": 6, G: 7, Ab: 8, A: 9, Bb: 10, B: 11 };
 const unknown = only.filter((n) => !PACKS.some((p) => p.name === n));
-if (unknown.length) { console.error(`unknown pack: ${unknown.join(", ")} (quote names with spaces, e.g. "extreme focus")`); process.exit(1); }
+// A seeded mix (the app's) is asked for every installed pack, and a pack published after this app version has no recipe
+// here: leave it out, so the rest still render and it plays as it was downloaded. By hand, a wrong name is an error.
+if (unknown.length && SEED !== null) console.error(`no recipe for ${unknown.join(", ")}: left as downloaded`);
+else if (unknown.length) { console.error(`unknown pack: ${unknown.join(", ")} (quote names with spaces, e.g. "extreme focus")`); process.exit(1); }
 for (const p of PACKS.filter((x) => !only.length || only.includes(x.name))) {
   // rendered into <name>.part and swapped in at the end, so a failed render (ffmpeg, say) never leaves half a pack
   const final = path.join(OUT, p.name), dir = manifestsOnly ? final : `${final}.part`;

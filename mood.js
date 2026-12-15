@@ -6,8 +6,13 @@ const SHELL_TOOLS = /^(Bash|PowerShell)$/;   // Claude Code on Windows runs comm
 const isShell = (tool) => SHELL_TOOLS.test(tool || "");
 // Wins: a shell call that finished without error (failures arrive as PostToolUseFailure). The command is only
 // pattern-matched here, never logged or stored.
-const TEST_CMD = /\b(npm|pnpm|yarn|bun)\s+(run\s+)?test\b|\b(pytest|jest|vitest|rspec|phpunit|ctest)\b|\b(go|cargo|dotnet|deno|mix)\s+test\b|\bnode\s+--test\b|\bplaywright\s+test\b|\bpython3?\s+-m\s+(pytest|unittest)\b|\b(mvn|gradlew?)\b.*\btest\b/;
-const COMMIT_CMD = /\bgit\b[^|;&\n]*\bcommit\b/;
+// A command counts only where it is the thing being run: at the start, or after && || ; | or a new line, behind any
+// env settings and runners (npx, uv run...). "pip install pytest" and "git log --grep=commit" run neither.
+const PRE = String.raw`^\s*(?:(?:\w+=\S*|sudo|time|env|wsl|timeout\s+\S+|npx|bunx|bun\s+x|npm\s+exec(?:\s+--)?|pnpm\s+(?:exec|dlx)|yarn(?:\s+(?:run|exec|dlx))?|uv\s+run|poetry\s+run|pipenv\s+run|bundle\s+exec)\s+)*(?:\S*[\\/])?`;
+const TESTS = String.raw`(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test\b|(?:pytest|jest|vitest|rspec|phpunit|ctest)(?![\w.-])|(?:go|cargo|dotnet|deno|mix)\s+test\b|node\s+--test\b|playwright\s+test\b|(?:python3?|py)\s+-m\s+(?:pytest|unittest)\b|(?:mvnw?|gradlew?)\b.*\btest\b)`;
+const TEST_CMD = new RegExp(`${PRE}(?:${TESTS}|(?:docker(?:-compose)?|podman)\\s.*\\s${TESTS})`);   // or run inside a container
+const COMMIT_CMD = new RegExp(String.raw`${PRE}git(?:\s+(?:-[Cc]\s+(?:"[^"]*"|'[^']*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+commit(?![\w-])`);
+const runs = (re, c) => c.split(/&&|\|\||[;|\n]/).some((part) => re.test(part));
 const BUILD_HOLD_MS = 45000;   // an edit keeps the rhythm in this long, so a quick Read doesn't flap it out
 const IDLE_MS = 90000;         // silence after this long with no events once resolved
 const STALE_MS = 300000;       // or after this long with no events at all
@@ -133,7 +138,7 @@ function derive(now) {
 function winFor(p) {
   if (!isShell(p.tool_name) || p.tool_input?.run_in_background) return null;   // a background run only *started*
   const c = String(p.tool_input?.command ?? "");
-  return COMMIT_CMD.test(c) ? "commit" : TEST_CMD.test(c) ? "win" : null;
+  return runs(COMMIT_CMD, c) ? "commit" : runs(TEST_CMD, c) ? "win" : null;
 }
 
 // Which on-beat phrase (if any) an event plays. Typing hits ("key") come straight from the key counter.

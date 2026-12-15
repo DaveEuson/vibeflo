@@ -70,7 +70,8 @@ function createTray(actions) {
         : s.more === null ? [{ type: "separator" }, { label: "Looking for more packs…", enabled: false }]
         : s.more?.length ? [{ type: "separator" }, { label: "Download more", enabled: false }, ...s.more.map((p) => ({ label: `⬇ ${p.name} (${mb(p.size)})`, click: () => actions.downloadPack(p.name) }))]
         : []) },
-      { label: `Volume (${Math.round(s.volume * 100)}%)`, submenu: VOLUMES.map(([label, v]) => ({ label, type: "radio", checked: s.volume === v, click: () => actions.setVolume(v) })) },
+      { label: `Volume (${Math.round(s.volume * 100)}%)`, submenu: VOLUMES.map(([label, v]) => ({ label, type: "checkbox", checked: Math.abs(s.volume - v) < 0.005,   // checkboxes: a radio group always ticks one, and 65% is none of these
+        click: (item) => { item.checked = true; actions.setVolume(v); } })) },
       { type: "separator" },
       { label: "Floating widget", type: "checkbox", checked: s.widget, click: (item) => actions.setWidget(item.checked) },
       { label: "Record (MP3)", type: "checkbox", checked: s.recording, click: (item) => actions.setRecording(item.checked) },

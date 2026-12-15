@@ -669,6 +669,9 @@ function push(log = false) {
 const sendOutput = () => engine?.webContents.send("output", settings.muted || previewing ? 0 : settings.volume);
 
 // M1 field check: log event shape only — never prompt text, tool input or tool output.
+// Kept to about 10 MB: past LOG_MAX the file becomes hooks.old.jsonl (replacing the one before) and a new one starts.
+const LOG_MAX = 5 * 1024 * 1024;
+let logSize = -1;   // bytes in hooks.jsonl; -1 until first asked
 function logPayload(p, extra) {
   const rec = {
     ...extra, t: new Date().toISOString(), event: p.hook_event_name, keys: Object.keys(p).sort(),
@@ -676,7 +679,11 @@ function logPayload(p, extra) {
     notification_type: p.notification_type, cwd: p.cwd, transcript_path: p.transcript_path,
   };
   console.log("hook", rec.event, rec.tool_name ?? rec.notification_type ?? "", (rec.session_id || "").slice(0, 8));
-  fs.appendFile(logFile, JSON.stringify(rec) + "\n", () => {});
+  const line = JSON.stringify(rec) + "\n", n = Buffer.byteLength(line);
+  if (logSize < 0) try { logSize = fs.statSync(logFile).size; } catch { logSize = 0; }
+  if (logSize + n > LOG_MAX) try { fs.renameSync(logFile, logFile.replace(/\.jsonl$/, ".old.jsonl")); logSize = 0; } catch {}   // held open for a moment: next event tries again
+  logSize += n;
+  fs.appendFile(logFile, line, () => {});
 }
 
 const GRACE_MS = 1500;
@@ -1116,7 +1123,7 @@ const actions = {
   },
   // More packs from the tray's Genre menu: the catalog is fetched when the menu opens (as the widget's genre menu does),
   // so the list is there the next time it opens.
-  trayOpened() { if (settings.packCatalog && !(catalog && Date.now() - catalogAt < 3600 * 1000)) loadCatalog().then(refreshTray, (e) => console.warn(`pack catalog: ${e.message}`)); },
+  trayOpened() { if (settings.packCatalog && !(catalog && Date.now() - catalogAt < 3600 * 1000)) loadCatalog().catch((e) => console.warn(`pack catalog: ${e.message}`)).then(refreshTray); },   // offline too: "Looking for more packs…" goes
   downloadPack(name) { if (typeof name === "string" && PACK_NAME.test(name) && !listPacks().includes(name)) downloadPack(name); },
   quit: () => app.quit(),
 };
