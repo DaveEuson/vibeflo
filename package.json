@@ -1,13 +1,16 @@
 {
   "name": "vibeflo",
   "productName": "Vibeflo",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "description": "Adaptive soundtrack for vibecoding with Claude Code",
   "license": "MIT",
   "author": "DaveEuson",
   "homepage": "https://github.com/DaveEuson/vibeflo",
-  "repository": { "type": "git", "url": "git+https://github.com/DaveEuson/vibeflo.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DaveEuson/vibeflo.git"
+  },
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -70,7 +73,9 @@
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "artifactName": "Vibeflo-${version}-${arch}.${ext}",
-      "extendInfo": { "LSUIElement": true }
+      "extendInfo": {
+        "LSUIElement": true
+      }
     },
     "nsis": {
       "oneClick": true,
