@@ -75,7 +75,7 @@ Connecting Claude Code is one switch. Vibeflo adds its hooks to `~/.claude/setti
 
 Vibeflo lives in the system tray and updates itself: new versions download in the background and install when you quit (or use **Restart to update** in the tray).
 
-The installer is about 270 MB because it carries the instrument recordings for three packs (lofi, ambient, drum & bass); ten more packs download from the widget's genre menu when you ask for them.
+The installer is about 270 MB because it carries the instrument recordings for three packs (lofi, ambient, drum & bass); ten more packs download from the **Genre** menu in the tray when you ask for them.
 
 **Disk space:** installed, Vibeflo takes about 650 MB, and your own mix adds about 40 MB with ffmpeg or roughly 350 MB without it. Have at least 1 GB free before you install, plus room for the installer itself (you can delete it afterwards). With too little space the installer stops with "error writing to file".
 

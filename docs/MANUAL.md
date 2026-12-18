@@ -92,7 +92,7 @@ At the start of a work block (first event after 30 min quiet), a 3-tap check-in 
 | +2 | liquid (dark liquid drum & bass: Rhodes chords, pads, rolling hats) | 174 |
 | +3 | dnb (drum & bass: punchy two-step over a chopped break, rolling growl bass, dark minor chords; no melody unless you turn it on, typing on a closed hat, Claude's hits a soft tick) | 174 |
 
-Packs that share a level are each a step: ▲▼, the hotkeys, the coach and auto-level move one pack at a time in the order above (within a level, the slower one first). Pick any pack directly from the widget's genre menu.
+Packs that share a level are each a step: ▲▼, the hotkeys, the coach and auto-level move one pack at a time in the order above (within a level, the slower one first). Pick any pack directly from the tray's **Genre** menu (or the widget's, if it's on).
 
 **More packs (downloads):** the app ships three packs (lofi, ambient, dnb); the others download on request. The tray's **Genre** menu lists them under **Download more** (it looks them up the first time you open it, so they show on the next open); on the widget, click the pack name: packs you don't have show ⬇ and their size. Press one and the pack downloads, is checked against the catalog's SHA-256, and appears in the list (and on the dial). Downloaded packs live in `%APPDATA%\vibeflo\packs-dl` (`%APPDATA%\vibetunes\packs-dl` on installs from before the rename, which keep their old data folder). Settings → Music → **More packs** turns the catalog off (then nothing is fetched). Packs come from the public [vibeflo-packs](https://github.com/DaveEuson/vibeflo-packs) repo's latest release. To publish new ones: `node scripts/publish-packs.js` writes one `.vtpack` per pack plus `packs.json` to `dist-packs/`; attach them all to a new release there (`gh release create packs-vN dist-packs/* --repo DaveEuson/vibeflo-packs`) and the app picks it up. (For testing: `VIBEFLO_PACKS` points the app at another shipped-packs folder, `VIBEFLO_CATALOG` at another catalog, a `file:` URL allowed.)
 
@@ -128,7 +128,7 @@ Change level with ▲ (Push it) / ▼ (Bring it down) on the widget, from the tr
 
 **Hotkeys** (Settings… → Hotkeys, on), from any app: **Ctrl+Alt+↑ / ↓** level harder / softer, **Ctrl+Alt+S** shuffle now, **Ctrl+Alt+M** mute (**Ctrl+Alt+0** if another app has M), **Ctrl+Alt+→ / ←** volume up / down 10% (Cmd instead of Ctrl on a Mac). That section shows the keys in use; one with no free combination is marked taken.
 
-**Genre menu:** click the pack name on the widget (dnb, lofi, …) for a list of every pack with its level; pick one to switch.
+**Genre menu on the widget:** click the pack name (dnb, lofi, …) for a list of every pack with its level; pick one to switch.
 
 **Widget shortcuts:** hover the widget for two small buttons at its top right: ⚙ opens Settings…, × hides the widget (bring it back with the tray's **Floating widget**). The widget is off on a new install; tick **Floating widget** in the tray to show it.
 
