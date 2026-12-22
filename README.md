@@ -22,6 +22,10 @@
 
 ## What is Vibeflo?
 
+**See it (sound on):** Claude Code fixes two failing tests and commits while Vibeflo plays. The music builds as it edits, and the passing tests and the commit each get a stinger.
+
+https://github.com/user-attachments/assets/c4b8464c-ca09-4d7c-80e6-c5f7c00fc205
+
 You hand Claude Code a task and go do something else, then keep glancing back at the terminal to see whether it's stuck, waiting on you, or done. Vibeflo lets you hear it instead. Claude Code's hooks tell it what's happening, and the music follows: reading and thinking stay soft, edits bring the beat in, a passing test or a commit gets a stinger, and the music dips the moment Claude stops to ask for permission.
 
 Your typing plays along in the song's key. When a work block ends, Vibeflo turns it into a short song that tells the story of the session.
