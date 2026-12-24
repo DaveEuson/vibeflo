@@ -51,7 +51,19 @@ function read(f) {
   return { start: head.start ?? 0, entries };
 }
 
+// The blocks still on disk: [{ file, start }]. Reads only each file's first bytes.
+function starts() {
+  const out = [];
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".jsonl"))) {
+    const file = path.join(dir, f), buf = Buffer.alloc(200);
+    let fd;
+    try { fd = fs.openSync(file, "r"); const n = fs.readSync(fd, buf, 0, 200, 0); const { start: s } = JSON.parse(buf.toString("utf8", 0, n).split("\n", 1)[0]); if (Number.isFinite(s)) out.push({ file, start: s }); }
+    catch {} finally { if (fd !== undefined) fs.closeSync(fd); }
+  }
+  return out;
+}
+
 // Every transcript seen in a block.
 const transcriptsOf = (entries) => [...new Set(entries.flatMap((e) => e.tr || []))];
 
-module.exports = { init, begin, resume, hit, key, transcript, tick, read, transcriptsOf };
+module.exports = { init, begin, resume, hit, key, transcript, tick, read, starts, transcriptsOf };

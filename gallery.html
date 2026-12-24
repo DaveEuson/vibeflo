@@ -35,6 +35,13 @@
     .song.on .seek { display: block; }
     pre { display: none; margin: 12px 0 4px; padding: 12px; border-radius: var(--r-ctl); background: var(--bg); color: var(--dim); white-space: pre-wrap; font: 12px/1.45 ui-monospace, "Cascadia Mono", Consolas, monospace; max-height: 320px; overflow: auto; }
     .song.open pre { display: block; }
+    dialog { width: min(92vw, 720px); box-sizing: border-box; padding: 16px; border: 0; border-radius: var(--r-card); background: var(--card); color: var(--fg); }
+    dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+    #card { display: block; width: 100%; height: auto; border-radius: var(--r-ctl); }
+    .cardrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+    .cardrow label { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+    .cardrow input { accent-color: var(--accent); }
+    #cardmsg { min-height: 1.35em; margin-top: 8px; color: var(--dim); }
     .empty { color: var(--dim); text-align: center; padding: 40px 16px; }
     @media (prefers-reduced-motion: reduce) { .song.playing .bars i { animation: none; height: 8px; } }
   </style>
@@ -45,6 +52,12 @@
     <select id="project" aria-label="Show songs from"><option value="">All projects</option></select>
   </header>
   <main id="list" aria-live="polite"></main>
+  <dialog id="cardbox" aria-label="Session card">
+    <canvas id="card" role="img" aria-label="A picture of the session: its energy over time, struggles, breakthroughs and commits"></canvas>
+    <div class="cardrow"><label><input type="checkbox" id="named" checked>Show the project's name</label>
+      <button id="cardsave">Save picture</button><button id="cardcopy">Copy</button><button id="cardclose">Close</button></div>
+    <div id="cardmsg" role="status"></div>
+  </dialog>
   <audio id="player" preload="none"></audio>
   <script src="gallery.js"></script>
 </body>

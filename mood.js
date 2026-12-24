@@ -41,17 +41,32 @@ let intensity = 0.5;                       // lead session's model + effort, 0..
 
 const clamp = (v) => Math.max(0, Math.min(1, v));
 
+// Claude needs you: a permission prompt, or a form or link from an MCP server. PermissionRequest comes the moment Claude
+// asks; Claude Code's own reminder (the Notification) only once the prompt has waited about 6 s. Answering sends no event
+// of its own, so a request without its reminder by UNSURE_MS was answered: the music comes back up.
+const ASKS = /^(permission_prompt|elicitation_dialog|elicitation_url_dialog)$/, ANSWERED = /^elicitation_(response|complete)$/;
+const asks = (p) => p.hook_event_name === "PermissionRequest" || (p.hook_event_name === "Notification" && ASKS.test(p.notification_type));
+const UNSURE_MS = 8000;
 const DUCK_MAX_MS = 600000;   // a prompt nobody answers (or a session that vanished) stops ducking after this
-const ducking = new Map();   // session -> when its permission prompt appeared; any one ducks the music
+const ducking = new Map();   // session -> { at, sure, since, told }: its open prompt, whether Claude Code's reminder has come, when it opened, our reminders so far; any one ducks the music
+const REMIND_MS = [30000, 90000, 210000, 450000];   // still open this long after it asked: play "needs you" again
+let newAsk = false;          // the last event opened a prompt, rather than reminding of one: only that plays the cue
+
+// Claude's turn ended but its sub-agents or workflows haven't: it carries on when they report back. A background shell
+// doesn't count: it may be a dev server, which never finishes.
+const agentsLeft = (p) => Array.isArray(p.background_tasks) && p.background_tasks.some((t) => /^(subagent|workflow)$/.test(t?.type));
+// "Interrupted" is ours: you pressed Esc, read from the session file (see transcript.js), since no hook says so on every version.
+const done = (p) => p.hook_event_name === "StopFailure" || p.hook_event_name === "Interrupted" || (p.hook_event_name === "Stop" && !agentsLeft(p));
 
 // Every session keeps the music awake and can duck it; only the lead session shapes the bed.
 function onHook(p, isLead = true, now = Date.now()) {
   const ev = p.hook_event_name, tool = p.tool_name || "", sid = p.session_id ?? "";
   lastEvent = now; lastHook = now;
-  if (ev !== "Stop") lastWork = now;   // any session doing something; Claude finishing isn't work
+  if (!done(p)) lastWork = now;   // any session doing something; Claude finishing isn't work
   mood.active = true;
-  if (ev === "Notification" && p.notification_type === "permission_prompt") ducking.set(sid, now);
-  else if (ev !== "Notification") ducking.delete(sid);
+  newAsk = asks(p) && !ducking.has(sid);
+  if (asks(p)) ducking.set(sid, { since: now, told: 0, ...ducking.get(sid), at: now, sure: ev === "Notification" });
+  else if (ev !== "Notification" || ANSWERED.test(p.notification_type)) ducking.delete(sid);
   if (!isLead) return derive(now);
   switch (ev) {
     case "UserPromptSubmit":
@@ -70,7 +85,8 @@ function onHook(p, isLead = true, now = Date.now()) {
       break;
     case "PostToolUseFailure":
       fails.push(now); mood.tension = clamp(mood.tension + 0.4); break;
-    case "Stop":
+    case "Stop": case "Interrupted": case "StopFailure":   // StopFailure: an API error or a usage limit ended the turn
+      if (!done(p)) break;
       stopped = true; boost = 0; mood.tension = 0; fails = []; calls = []; relief = 0; break;
   }
   derive(now);
@@ -102,7 +118,7 @@ function tick(now = Date.now()) {
   mood.tension *= 0.95;
   relief *= 0.5 ** (1 / RELIEF_S);
   momentum *= 0.5 ** (1 / (now - lastInput < WORKING_MS ? INPUT_HALF_S : !stopped || working(now) ? HOLD_HALF_S : LAND_HALF_S));
-  for (const [sid, t] of ducking) if (now - t > DUCK_MAX_MS) ducking.delete(sid);
+  for (const [sid, d] of ducking) if (now - d.at > (d.sure ? DUCK_MAX_MS : UNSURE_MS)) ducking.delete(sid);
   if (mood.active && !manual && now - lastEvent > (stopped ? IDLE_MS : STALE_MS)) mood.active = false;
   derive(now);
 }
@@ -141,14 +157,14 @@ function winFor(p) {
   return runs(COMMIT_CMD, c) ? "commit" : runs(TEST_CMD, c) ? "win" : null;
 }
 
-// Which on-beat phrase (if any) an event plays. Typing hits ("key") come straight from the key counter.
+// Which on-beat phrase (if any) an event plays, once onHook has had it. Typing hits ("key") come straight from the key counter.
 function hitFor(p) {
   const ev = p.hook_event_name, tool = p.tool_name || "";
   if (ev === "PreToolUse") return EDIT_TOOLS.test(tool) ? "edit" : isShell(tool) ? "bash" : READ_TOOLS.test(tool) ? "read" : null;
   if (ev === "PostToolUse") return winFor(p);
-  if (ev === "PostToolUseFailure") return "fail";
-  if (ev === "Notification" && p.notification_type === "permission_prompt") return "permission";
-  if (ev === "Stop") return "stop";
+  if (ev === "PostToolUseFailure" || ev === "StopFailure") return "fail";
+  if (asks(p)) return newAsk ? "permission" : null;
+  if (done(p)) return ev === "Interrupted" ? null : "stop";   // you stopped it yourself: nothing to announce
   return null;
 }
 
@@ -158,7 +174,18 @@ const snapshot = () => ({ ...mood, energy: +mood.energy.toFixed(3), tension: +cl
 const explain = (now = Date.now()) => ({ streak: streak(now), pace: +paceNow.toFixed(2), searching, relief: +relief.toFixed(2) });
 
 const waiting = (sid) => ducking.has(sid ?? "");
+// Every open prompt, longest wait first.
+const waits = () => [...ducking].map(([sid, { since }]) => ({ sid, since })).sort((a, b) => a.since - b.since);
+// The sessions due a reminder now. Several overdue at once (reminders just switched on) count as one.
+function reminders(now = Date.now()) {
+  const due = [];
+  for (const [sid, d] of ducking) {
+    const n = REMIND_MS.filter((ms) => now - d.since >= ms).length;
+    if (n > d.told) { d.told = n; due.push(sid); }
+  }
+  return due;
+}
 // Any Claude event in the last two minutes: "working", as opposed to music left playing with the widget's Play.
 const claudeActive = (now = Date.now()) => now - lastHook < 120000;
 
-module.exports = { isShell, claudeActive, waiting, explain, onHook, quickShell, hitFor, setTokenEnergy, setIntensity, setBaseline, setManual, input, tick, snapshot };
+module.exports = { isShell, claudeActive, waiting, waits, reminders, explain, onHook, quickShell, hitFor, setTokenEnergy, setIntensity, setBaseline, setManual, input, tick, snapshot };

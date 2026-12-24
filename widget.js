@@ -64,7 +64,8 @@ vt.onState((s) => {
     $("chipText").textContent = g.text;
     $("chipYes").innerHTML = CHIP_ICON[g.icon] ?? ""; if (!CHIP_ICON[g.icon]) $("chipYes").textContent = g.icon;
     $("chipYes").setAttribute("aria-label", g.kind === "warn" ? "Fix in Settings" : g.kind === "notice" ? "Play it" : g.icon === "▲" ? "Yes, push it" : "Yes, bring it down");
-    $("chipNo").setAttribute("aria-label", g.kind === "warn" ? "Hide this warning" : "No thanks");
+    $("chipNo").setAttribute("aria-label", g.kind === "warn" || g.kind === "wait" ? "Hide this" : "No thanks");
+    $("chipYes").style.display = g.icon ? "" : "none";   // "cart needs you" has nothing to accept, only × to hide it
     chip.title = g.title ?? "";
   }
   $("rec").hidden = !s.recording;

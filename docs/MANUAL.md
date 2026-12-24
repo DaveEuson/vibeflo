@@ -11,7 +11,7 @@ npm install
 npm start
 ```
 
-The app connects Claude Code itself: Settings → **Coding tools** → **Connect Claude Code** adds its http hooks to `~/.claude/settings.json` (backup: `settings.json.vibeflo.bak`) and takes them out again, and Settings opens there on first run. `npm run install-hooks` (`-- --remove` to undo) does the same from a terminal. Uninstalling the app takes the hooks out too, but an update leaves them in. If Vibeflo isn't running, Claude Code just skips the hooks; nothing waits on it.
+The app connects Claude Code itself: Settings → **Coding tools** → **Connect Claude Code** adds its http hooks to `~/.claude/settings.json` (backup: `settings.json.vibeflo.bak`) and takes them out again, and Settings opens there on first run. `npm run install-hooks` (`-- --remove` to undo) does the same from a terminal. Uninstalling the app takes the hooks out too, but an update leaves them in, and adds any new ones it needs if you had the full set (a set you trimmed by hand is left alone). If Vibeflo isn't running, Claude Code just skips the hooks; nothing waits on it.
 
 If Vibeflo can't hear Claude Code (hooks off, some missing, or `settings.json` unreadable), it says so: "Not connected" in the tray, a chip above the widget (when it's on), and a banner in Settings with a button that fixes it. It checks again every 30 seconds, so a hand edit to `settings.json` shows up on its own.
 
@@ -26,6 +26,21 @@ Vibeflo can also follow [OpenAI Codex](https://developers.openai.com/codex). Set
 What's different from Claude Code: Codex has no failure event, so a failing command is read from its result (an exit code or error flag). Token rate and model effort aren't read, and lyrics come from Claude Code transcripts only. Codex alone is enough to stop the "not connected" warning; a half-installed Codex warns.
 
 Codex support is early: it was built from OpenAI's hook docs and hasn't been checked against a long real session yet. On Windows, Codex's hook support itself has been patchy in some versions. If the music doesn't react, check that `/hooks` lists Vibeflo's hooks as trusted, then look at `hooks.jsonl` in the app data folder: Codex events are logged there with `"src":"codex"`. With Vibeflo closed, Codex may show the Windows hook as failed; that's harmless. Uninstalling the app takes the Codex hooks out too.
+
+### Cursor and Antigravity (early)
+
+Two more switches under **Coding tools**. Both tools run `curl` to post their events to the app, your own hooks stay, and uninstalling takes Vibeflo's out.
+
+| | Cursor | Antigravity |
+|---|---|---|
+| What it covers | the desktop app, which Cursor's own docs now call Grok Build | Google's app, CLI and IDE, the follow-up to Gemini CLI |
+| Hooks go in | `~/.cursor/hooks.json` | `~/.gemini/config/hooks.json`, as an entry named `vibeflo` |
+| The music follows | prompts, file edits, commands with their result, the end of a turn, a stop | the same, plus file reads and questions it asks you |
+| It can't tell | when the tool is waiting for your approval | when the tool is waiting for your approval (a question it asks you does count) |
+
+In Cursor a command is heard when it finishes, not while it runs. Cursor's "before a command" hooks can block the command or skip your approval, so Vibeflo stays out of them. Antigravity waits for each hook, which takes a moment and is capped at 2 seconds; with Vibeflo closed it carries on at once.
+
+Both were built from the tools' hook docs in December 2026 and haven't been tried in a real session yet. If the music doesn't react, look at `hooks.jsonl` in the app data folder: their events are logged there with `"src":"cursor"` or `"src":"antigravity"`. Gemini CLI itself isn't supported.
 
 Try it without Claude: `npm run demo` (one session) or `npm run demo -- --band` (three).
 
@@ -43,8 +58,11 @@ Inputs write one mood state (`energy`, `tension`, `vibe`, plus `duck`/`active`).
 | Bash running > 1.5 s | knock, tension rises (quick commands stay silent) |
 | Tool failure | dark turn |
 | Tests pass / `git commit` | win stinger, tension clears |
-| Permission prompt | music ducks until you answer |
-| Claude finishes | lands over a minute or two, then fades out after ~90 s of quiet. Still typing or another session busy: keeps going |
+| Permission prompt or question | music ducks as soon as Claude asks. If you answer within about 8 seconds, it comes back up. After that it stays down until Claude's next step |
+| You press Esc in Claude Code | the music treats it as finished, without the "done" sound. Read from the session file, so it can take a second or two |
+| A form or link from an MCP server | music ducks after about 6 seconds, until you respond |
+| Claude finishes | lands over a minute or two, then fades out after ~90 s of quiet. Still typing or another session busy: keeps going. Sub-agents or a workflow still running: not finished yet, so no ending. A background command doesn't count, as it may be a dev server |
+| Claude stops on an API error or usage limit | dark turn, then lands as above |
 | Output tokens/min | energy |
 | Model + effort (lead session) | Haiku on low effort plays calmer; Opus or Fable on max effort plays harder (resting energy and how hard activity pushes) |
 | Typing | notes in key, density follows your rate |
@@ -74,6 +92,18 @@ The bed never goes past 80% so the stingers have room. Several sessions: the lea
 
 At the start of a work block (first event after 30 min quiet), a 3-tap check-in sets where the music rests. Skip it and the last answers stand, or the time of day decides if you've never answered.
 
+## When Claude needs you
+
+- **The sound.** "Needs you" is the same clear bell in every pack, and it isn't turned down with the music.
+- **Who it is.** Once a prompt has waited about 9 seconds, the tray menu, the tray tooltip and the widget name the project and how long it has waited, longest first. × on the widget hides that prompt only.
+- **A sound per project** (on): three notes made from the folder's name play just before "needs you" and "done", so you learn who is calling.
+- **Remind me** (on): the bell plays again after 30 seconds, then at 1½, 3½ and 7½ minutes, for as long as the music is still on.
+- **Say the project's name** (off): your computer's voice says "cart needs you", once per prompt.
+
+These don't go into session songs. The switches are in Settings → **When Claude needs you**.
+
+**Cues only** (Settings → Music, or the tray; off) turns the music off and keeps the alerts and the big moments: needs you, done, failures, passing tests and commits. Use it over your own music.
+
 ## Level: harder or softer
 
 | Level | Pack | Tempo |
@@ -87,8 +117,8 @@ At the start of a work block (first event after 30 min quiet), a 3-tap check-in 
 | 0 | botanica (kalimba, vibraphone, rain, a shaker and a soft kick) | 92 |
 | 0 | house (grand piano stabs, electric bass, four on the floor) | 122 |
 | +1 | synthwave (echoing synth arpeggio, driving bass, gated snare) | 100 |
-| +1 | bass (half-time, wobble) | 140 |
-| +2 | techno (steady kick, offbeat hats, a dub chord stab) | 130 |
+| +1 | bass (half-time, wobble, plain dark chords) | 140 |
+| +2 | techno (a steady kick up front, bright offbeat hats, a dub chord stab) | 130 |
 | +2 | liquid (dark liquid drum & bass: Rhodes chords, pads, rolling hats) | 174 |
 | +3 | dnb (drum & bass: punchy two-step over a chopped break, rolling growl bass, dark minor chords; no melody unless you turn it on, typing on a closed hat, Claude's hits a soft tick) | 174 |
 
@@ -143,7 +173,9 @@ Tap the arrow to accept or × to dismiss. After a suggestion it stays quiet for 
 
 ## Songs: your session as music
 
-**Song gallery** (tray → Songs → Song gallery…): your saved songs, newest first, filtered by project. Play one (the live music fades out while it plays, and comes back when you pause or close), drag the bar to seek, open its timeline and lyrics, show it in its folder, or delete it: after asking, its MP3, `.txt` and FL Studio folder go to the Recycle Bin.
+**Song gallery** (tray → Songs → Song gallery…): your saved songs, newest first, filtered by project. Play one (the live music fades out while it plays, and comes back when you pause or close), drag the bar to seek, open its timeline and lyrics, make a card, show it in its folder, or delete it: after asking, its MP3, `.txt`, card and FL Studio folder go to the Recycle Bin.
+
+**Session card** (Song gallery → **Card**): a picture of the work block to share: the project, how long it took, how hard it was going over time, struggles, breakthroughs and commits, and the counts. **Save picture** puts a PNG next to the song; **Copy** puts it on the clipboard. It never shows prompts, commands or file names, and you can leave the project's name off. It needs the block's log, and Vibeflo keeps the last 50.
 
 Everything is saved in `Music/Vibeflo` (the first launch after the rename moves `Music/VibeTunes` there). When one is ready, the chip above the widget says so; tap ▶ to play it. With the widget off, the tray menu shows it as **▶ Your set is ready**: click to play.
 
@@ -219,7 +251,7 @@ The soundtrack is the core. Everything else is an extra you can switch off there
 - **Lyrics in session songs** (off): see Songs above.
 - **Claude writes the lyrics** (off): needs lyrics on. Sends the key words to Claude.
 - **Sing the lyrics** (off): needs lyrics on. Your computer's voice, mixed into the song.
-- **Singing voice:** which installed voice sings and does the chops (Windows: David or Zira; macOS: any `say` voice).
+- **Voice:** which installed voice sings, does the chops and says a project's name (Windows: David or Zira; macOS: any `say` voice).
 - **Live vocal chops** (off): while you work, your computer's voice speaks very faintly on the next bar, styled for the playing genre and in its key. What it says:
   - when you send a prompt: one or two words from it
   - a passing test: "tests pass!"

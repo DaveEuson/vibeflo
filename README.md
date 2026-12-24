@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/DaveEuson/vibeflo/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/DaveEuson/vibeflo?color=f5a623&label=release"></a>
   <img alt="Electron" src="https://img.shields.io/badge/Electron-2B2E3A?logo=electron&logoColor=9FEAF9">
-  <img alt="Works with Claude Code and Codex (early)" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20Codex%20(early)-d97757">
+  <img alt="Works with Claude Code, and early with Codex, Cursor and Antigravity" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%7C%20Codex%2C%20Cursor%2C%20Antigravity%20(early)-d97757">
   <img alt="Local only" src="https://img.shields.io/badge/privacy-local%20only-95b46a">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20(early)-e37185">
   <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-a8a39a"></a>
@@ -32,10 +32,11 @@ Your typing plays along in the song's key. When a work block ends, Vibeflo turns
 
 Free and open source ([MIT](LICENSE)). Vibeflo is an independent project: it is not made by or endorsed by Anthropic.
 
-- 🔔 **Hear when Claude needs you.** The music dips for a permission prompt until you answer, and winds down when Claude finishes
+- 🔔 **Hear when Claude needs you.** The music dips for a permission prompt until you answer, and winds down when Claude finishes. Each project has its own three notes, the tray says who is waiting, and a reminder plays if you miss it
+- 🎧 **Cues only.** Keep your own music on and hear just the alerts and the big moments
 - 🎚️ **A mood-driven soundtrack.** 13 packs from extreme-focus drones to drum & bass, one level dial from softer to harder, and a DJ that mixes in new melodies and sections
 - 👥 **Several sessions at once.** The session you last prompted leads; the others join as quieter instruments
-- 💿 **Session songs.** A 2–4 minute MP3 per work block, with a timeline of the moments (struggle, breakthrough, commit)
+- 💿 **Session songs.** A 2–4 minute MP3 per work block, with a timeline of the moments (struggle, breakthrough, commit) and a card to share
 - 🎛️ **FL Studio export** of a song: stems, MIDI, and a project if you give it a template
 - 🔒 **Everything stays on your computer.** No account, no telemetry, and every extra has a switch
 
@@ -89,11 +90,15 @@ The installer is about 270 MB because it carries the instrument recordings for t
 
 Vibeflo can follow [OpenAI Codex](https://developers.openai.com/codex) too. Switch on **Connect Codex** in Settings, then run `/hooks` in Codex and trust Vibeflo's hooks. It's new and not yet tested on long real sessions; see the [manual](docs/MANUAL.md#codex-early).
 
+### Cursor and Antigravity (early)
+
+Switches for both are in Settings too. They were built from each tool's docs and haven't been tried in a real session yet. Neither can tell Vibeflo when it is waiting for your approval; the [manual](docs/MANUAL.md#cursor-and-antigravity-early) lists what each one reports.
+
 ### macOS (early, untested on real Macs)
 
 Download `Vibeflo-<version>-arm64.dmg` (Apple Silicon) or `-x64.dmg` (Intel) from Releases and drag Vibeflo to Applications. The app isn't notarized, so macOS will refuse to open it at first: open **System Settings → Privacy & Security** and choose **Open Anyway** (or run `xattr -cr /Applications/Vibeflo.app` once). Grant **Accessibility** when asked so your typing can play along; decline and Vibeflo runs on Claude events only. Vibeflo lives in the menu bar.
 
-There are no automatic updates on macOS yet, and there is no uninstaller: switch **Connect Claude Code** (and **Connect Codex**) off in Settings before you delete the app, so its hooks come out of `~/.claude/settings.json` (and `~/.codex/hooks.json`).
+There are no automatic updates on macOS yet, and there is no uninstaller: switch **Connect Claude Code** (and any other tool you connected) off in Settings before you delete the app, so its hooks come out of that tool's settings.
 
 The full guide is in [docs/MANUAL.md](docs/MANUAL.md).
 

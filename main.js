@@ -1,5 +1,5 @@
 // Vibeflo main process: inputs (hook endpoint, transcript tailer) -> mood -> hidden engine window.
-const { app, BrowserWindow, dialog, globalShortcut, ipcMain, screen, session, shell } = require("electron");
+const { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeImage, screen, session, shell } = require("electron");
 const http = require("http");
 const os = require("os");
 const { fork } = require("child_process");
@@ -14,11 +14,14 @@ const coach = require("./coach");
 const sessionlog = require("./sessionlog");
 const hooks = require("./hooks");
 const codex = require("./codex");
+const OTHERS = { cursor: require("./cursor"), antigravity: require("./antigravity") };   // more tools with a route of their own (/hook/<name>)
 const updater = require("./updater");
 const flexport = require("./flexport");
 const lyrics = require("./lyrics");
 const tts = require("./tts");
 const { createTray } = require("./tray");
+const { motifOf, waitText } = require("./project");
+const { cardData } = require("./card");
 
 const PORT = +process.env.VIBEFLO_PORT || 4777;   // override only for side-by-side testing; hooks point at 4777
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
@@ -51,7 +54,7 @@ const AIMS = new Set(["match", "lift"]);
 // the single-instance lock (so a running Vibeflo isn't asked to quit by this).
 if (process.argv.includes("--remove-hooks")) {
   try { hooks.set(false); } catch (e) { console.warn(`claude code: couldn't remove hooks (${e.message})`); }
-  try { hooks.codex.set(false); } catch (e) { console.warn(`codex: couldn't remove hooks (${e.message})`); }
+  for (const t of ["codex", "cursor", "antigravity"]) try { hooks[t].set(false); } catch (e) { console.warn(`${t}: couldn't remove hooks (${e.message})`); }
   process.exit(0);
 }   // Electron may make an empty one by itself
 
@@ -81,6 +84,8 @@ let settings = { pack: "lofi", volume: 0.8, muted: false, widget: false, widgetP
   block: null,      // the current work block's log { file, song } (song: path once its session song is made)
   lastSong: null,   // { block, n, seed, title, project, startPack, file }: enough to re-render it for an FL Studio export
   projectStyle: true, projectPacks: {}, hotkeys: true,
+  cuesOnly: false,   // no music, only the alerts and stingers: for playing over your own
+  motifs: true, remind: true, sayNeeds: false,   // when Claude needs you: the project's own notes first, again while it waits, and its name out loud
   mix: { ...MIX_DEFAULT },
   ownMix: true, ownSeed: null, ownStamp: 0,
   packCatalog: true,
@@ -183,13 +188,14 @@ const baselineLabel = () => {
 function listSongs() {
   let names = [];
   try { names = fs.readdirSync(songsDir()); } catch {}
+  const logs = new Map(sessionlog.starts().map((l) => [stamp(l.start), l.file]));   // a song's title ends in its block's start time
   galleryList = names.filter((n) => n.endsWith(".mp3")).map((n) => {
-    const mp3 = path.join(songsDir(), n), base = mp3.slice(0, -4), txt = base + ".txt", fl = base + " (FL Studio)";
+    const mp3 = path.join(songsDir(), n), base = mp3.slice(0, -4), txt = base + ".txt", png = base + ".png", fl = base + " (FL Studio)";
     const name = n.slice(0, -4).replace(/^(?:Vibeflo|VibeTunes) – /, ""), parts = name.split(" – ");   // songs made before the rename too
     let text = ""; try { text = fs.readFileSync(txt, "utf8").split("\n").slice(1).join("\n").trim(); } catch {}   // line 1 is the title
-    return { mp3, txt, fl, title: name, project: parts.length > 1 ? parts[0] : "", date: fs.statSync(mp3).mtimeMs, url: require("url").pathToFileURL(mp3).href, text, hasFL: fs.existsSync(fl) };
+    return { mp3, txt, png, fl, log: logs.get(/\d{4}-\d\d-\d\d \d\d\.\d\d(?= \(\d+\)$|$)/.exec(name)?.[0]) ?? null, title: name, project: parts.length > 1 ? parts[0] : "", date: fs.statSync(mp3).mtimeMs, url: require("url").pathToFileURL(mp3).href, text, hasFL: fs.existsSync(fl) };
   }).sort((a, b) => b.date - a.date);
-  return galleryList.map(({ title, project, date, url, text, hasFL }, id) => ({ id, title, project, date, url, text, hasFL }));
+  return galleryList.map(({ title, project, date, url, text, hasFL, log }, id) => ({ id, title, project, date, url, text, hasFL, hasCard: !!log }));
 }
 function openGallery() {
   if (galleryWin) { galleryWin.show(); galleryWin.focus(); return; }
@@ -206,13 +212,28 @@ const songOf = (id) => (Number.isInteger(id) ? galleryList[id] : null);
 ipcMain.handle("gallery:list", (e) => (fromGallery(e) ? listSongs() : []));
 ipcMain.on("gallery:playing", (e, on) => { if (fromGallery(e) && previewing !== !!on) { previewing = !!on; sendOutput(); } });
 ipcMain.on("gallery:reveal", (e, id) => { const s = fromGallery(e) && songOf(id); if (s) shell.showItemInFolder(s.mp3); });
+// The session card: the gallery draws it from these numbers and sends the picture back, to save next to the song or copy.
+ipcMain.handle("gallery:card", (e, id) => {
+  const s = fromGallery(e) && songOf(id);
+  try { return s?.log ? cardData(sessionlog.read(s.log)) : null; } catch (err) { console.warn(`card: ${err.message}`); return null; }
+});
+ipcMain.handle("gallery:card-out", (e, id, how, png) => {
+  const s = fromGallery(e) && songOf(id);
+  if (!s || !(png instanceof Uint8Array) || png.length > 8e6) return false;
+  const buf = Buffer.from(png), img = nativeImage.createFromBuffer(buf);
+  if (img.isEmpty()) return false;
+  try {
+    if (how === "copy") clipboard.writeImage(img); else fs.writeFileSync(s.png, buf);
+    return true;
+  } catch (err) { console.warn(`card: couldn't ${how === "copy" ? "copy" : "save"} it (${err.message})`); return false; }
+});
 ipcMain.handle("gallery:delete", async (e, id) => {
   const s = fromGallery(e) && songOf(id);
   if (!s) return null;
   const { response } = await dialog.showMessageBox(galleryWin, { type: "question", buttons: ["Move to Recycle Bin", "Cancel"], defaultId: 1, cancelId: 1,
-    message: `Delete "${s.title}"?`, detail: `Its MP3${fs.existsSync(s.txt) ? ", lyrics file" : ""}${s.hasFL ? " and FL Studio folder" : ""} go to the Recycle Bin, so you can still get them back.` });
+    message: `Delete "${s.title}"?`, detail: `Its MP3${fs.existsSync(s.txt) ? ", lyrics file" : ""}${fs.existsSync(s.png) ? ", session card" : ""}${s.hasFL ? " and FL Studio folder" : ""} go to the Recycle Bin, so you can still get them back.` });
   if (response !== 0) return null;
-  for (const f of [s.mp3, s.txt, s.fl]) if (fs.existsSync(f)) await shell.trashItem(f).catch((err) => console.warn(`gallery: couldn't move ${path.basename(f)} (${err.message})`));
+  for (const f of [s.mp3, s.txt, s.png, s.fl]) if (fs.existsSync(f)) await shell.trashItem(f).catch((err) => console.warn(`gallery: couldn't move ${path.basename(f)} (${err.message})`));
   console.log(`gallery: moved "${s.title}" to the Recycle Bin`);
   return listSongs();
 });
@@ -381,16 +402,18 @@ ipcMain.on("widget:update", (e) => { if (fromWidget(e)) updatePacks(); });
 // Settings window: shows the tray's view model (pushed on every refreshTray) and calls actions by name.
 // Only the names below, each with its arguments checked here; nothing it sends is a path.
 // Claude Code's hooks to Vibeflo (Settings → Claude Code): "on", "partial", "off" or "error"; read again whenever Settings opens
-let claudeHooks = "off", codexHooks = "off";
+let claudeHooks = "off", codexHooks = "off", cursorHooks = "off", antigravityHooks = "off";
 let warnDismissed = null;   // the widget's "not connected" chip, closed with ×: it stays shut for this warning, and comes back if it changes or clears and returns
-const checkHooks = () => { claudeHooks = hooks.status(); codexHooks = hooks.codex.status(); if (!connectWarn()) warnDismissed = null; };
-// Why Vibeflo may be deaf, as a short line for the tray, widget and Settings (null = fine). Codex is optional: off is
-// fine as long as Claude Code is on; only a half-installed Codex warns. Codex alone being on is fine too.
+const checkHooks = () => { claudeHooks = hooks.status(); codexHooks = hooks.codex.status(); cursorHooks = hooks.cursor.status(); antigravityHooks = hooks.antigravity.status(); if (!connectWarn()) warnDismissed = null; };
+// Why Vibeflo may be deaf, as a short line for the tray, widget and Settings (null = fine). The others are optional: off
+// is fine as long as Claude Code is on; only a half-installed one warns. One of them alone being on is fine too.
 function connectWarn() {
   if (claudeHooks === "partial") return "Claude Code hooks are incomplete";
   if (claudeHooks === "error") return "Claude Code's settings can't be read";
   if (codexHooks === "partial") return "Codex hooks are incomplete";
-  return claudeHooks !== "on" && codexHooks !== "on" ? "Not connected to Claude Code" : null;
+  if (cursorHooks === "partial") return "Cursor hooks are incomplete";
+  if (antigravityHooks === "partial") return "Antigravity hooks are incomplete";
+  return ![claudeHooks, codexHooks, cursorHooks, antigravityHooks].includes("on") ? "Not connected to Claude Code" : null;
 }
 function openSettings() {
   checkHooks();
@@ -404,17 +427,21 @@ function openSettings() {
   settingsWin.on("closed", () => { settingsWin = null; });
 }
 const bool = (v) => v === true;
+function connect(tool, name, v) {
+  const h = hooks[tool];
+  try { h.set(bool(v)); console.log(`${tool}: hooks ${bool(v) ? "added to" : "taken out of"} ${h.file()}`); }
+  catch (e) { console.warn(`${tool}: couldn't change ${h.file()} (${e.message})`); notice = { text: `Couldn't change ${name}'s hooks` }; }
+  checkHooks(); refreshTray();
+}
 const FROM_SETTINGS = {
   setClaude: (v) => {
     try { hooks.set(bool(v)); console.log(`claude code: hooks ${bool(v) ? "added to" : "taken out of"} ${hooks.file()}`); }
     catch (e) { console.warn(`claude code: couldn't change ${hooks.file()} (${e.message})`); notice = { text: "Couldn't change Claude Code's settings" }; }
     checkHooks(); refreshTray();
   },
-  setCodex: (v) => {
-    try { hooks.codex.set(bool(v)); console.log(`codex: hooks ${bool(v) ? "added to" : "taken out of"} ${hooks.codex.file()}`); }
-    catch (e) { console.warn(`codex: couldn't change ${hooks.codex.file()} (${e.message})`); notice = { text: "Couldn't change Codex's hooks" }; }
-    checkHooks(); refreshTray();
-  },
+  setCodex: (v) => connect("codex", "Codex", v),
+  setCursor: (v) => connect("cursor", "Cursor", v),
+  setAntigravity: (v) => connect("antigravity", "Antigravity", v),
   setMuted: (v) => actions.setMuted(bool(v)),
   setVolume: (v) => { if (typeof v === "number" && Number.isFinite(v)) actions.setVolume(Math.round(Math.min(1, Math.max(0, v)) * 100) / 100); },
   setPack: (p) => actions.setPack(String(p)),
@@ -496,9 +523,10 @@ function refreshTray() {   // tray + widget views
   const warn = connectWarn();
   const m = mood.snapshot(), label = settings.muted ? "Stopped" : m.active ? VIBE_LABEL[m.vibe] : warn ? "Not connected" : "Waiting";
   const view = {
-    warn, nowPlaying: settings.muted ? "Muted" : `Now spinning ${settings.pack}: ${label}${warn && m.active ? ` · ${warn}` : ""}`, baseline: baselineLabel(),
+    waits: waitsNow().map((w) => w.text), cuesOnly: settings.cuesOnly, motifs: settings.motifs, remind: settings.remind, sayNeeds: settings.sayNeeds,
+    warn, nowPlaying: settings.muted ? "Muted" : `${settings.cuesOnly ? "Cues only" : `Now spinning ${settings.pack}`}: ${label}${warn && m.active ? ` · ${warn}` : ""}`, baseline: baselineLabel(),
     sessions: sessions.view(), intensity: settings.modelIntensity ? intensityOf(sessions.lead()).label : null, outputs: { midiOut: settings.midiOut, midiBuiltin: settings.midiBuiltin, midiPorts, audioOut: settings.audioOut, audioDevices },
-    playing: m.active, muted: settings.muted, pack: settings.pack, packs: packs(), claude: claudeHooks, claudeFile: hooks.file(), codex: codexHooks, codexFile: hooks.codex.file(),
+    playing: m.active, muted: settings.muted, pack: settings.pack, packs: packs(), claude: claudeHooks, claudeFile: hooks.file(), codex: codexHooks, codexFile: hooks.codex.file(), cursor: cursorHooks, cursorFile: hooks.cursor.file(), antigravity: antigravityHooks, antigravityFile: hooks.antigravity.file(),
     project: leadCwd() ? { name: path.basename(leadCwd()), pack: settings.projectPacks[leadCwd()] ?? null } : null, projectStyle: settings.projectStyle,
     mix: settings.mix, mixDefault: MIX_DEFAULT, packCatalog: settings.packCatalog, appUpdates: settings.appUpdates, version: app.getVersion(), updateReady: updater.ready(), ownMix: settings.ownMix, ownReady: settings.ownSeed !== null, mixing: mixJob ? { done: mixJob.done, total: mixJob.total } : null,
     chip: chipNow(), downloading: downloading && { name: downloading.name, pct: Math.floor(100 * downloading.got / downloading.size) },
@@ -518,9 +546,10 @@ function refreshTray() {   // tray + widget views
 
 // ---- Songs: session songs and recordings land in Music/Vibeflo ----
 const flTemplate = () => path.join(app.getPath("userData"), "fl-template.flp");   // the user's own FL project, picked in the tray
-const songsDir = () => path.join(app.getPath("music"), "Vibeflo");
+const songsDir = () => process.env.VIBEFLO_SONGS ?? path.join(app.getPath("music"), "Vibeflo");   // VIBEFLO_SONGS: another folder, for testing
 // Renamed from VibeTunes: move the old songs folder once (a rename, nothing deleted), if there's no new one yet
 function moveOldSongs() {
+  if (process.env.VIBEFLO_SONGS) return;
   const old = path.join(app.getPath("music"), "VibeTunes");
   if (!fs.existsSync(old)) return;
   try {
@@ -576,11 +605,58 @@ function makeSong(block, auto) {
 }
 let songJob = null;
 
-// What the chip above the widget shows: a coach suggestion first, then a notice (song ready, recording saved), then
-// the "not connected" warning (short enough for the chip; the full line is its tooltip). Fix opens Settings.
+// The projects waiting on you, longest first. Named once a prompt has been open long enough that you haven't just
+// answered it (answering sends no event; mood.js drops those by then).
+const WAIT_SHOW_MS = 9000;
+const waitHidden = new Set();   // "needs you" chips closed with × on the widget: those prompts stay hidden there
+const waitsNow = (now = Date.now()) => mood.waits().filter((w) => now - w.since > WAIT_SHOW_MS)
+  .map(({ sid, since }) => ({ sid, since, id: `${sid} ${since}`, text: waitText(sessions.nameFor(sid), now - since) }));
+
+// "Needs you", for one session: the cue, with its project's motif. log: into the session's song too.
+function sendHit(kind, sid, log = true) {
+  const voice = sessions.voiceOf(sid);
+  if (voice === null) return;
+  const motif = settings.motifs && (kind === "permission" || kind === "stop") ? motifOf(sessions.folderOf(sid)) : null;
+  engine?.webContents.send("hit", { kind, voice, motif });
+  if (log) sessionlog.hit(kind, voice);
+}
+// Once a second: the reminders due, and the spoken alert once per prompt.
+const said = new Map();   // session -> the prompt (by its time) already spoken
+let saying = Promise.resolve();
+function nudge() {
+  const due = mood.reminders();   // asked for even when switched off, so switching on doesn't play an old one
+  if (settings.remind) for (const sid of due) sendHit("permission", sid, false);
+  const open = waitsNow();
+  for (const sid of said.keys()) if (!open.some((w) => w.sid === sid)) said.delete(sid);
+  if (!settings.sayNeeds || settings.muted) return;
+  for (const { sid, since } of open) {
+    if (said.get(sid) === since) continue;
+    said.set(sid, since);
+    const text = `${sessions.nameFor(sid).replace(/[-_.]+/g, " ")} needs you`;
+    saying = saying.then(async () => {   // one at a time: they share a scratch folder
+      const [wav] = await tts.speak([{ text, rate: 0 }], path.join(app.getPath("userData"), "say-tmp"), settings.voice);
+      if (wav && mood.waiting(sid)) engine?.webContents.send("say", wav);
+    }).catch((e) => console.warn(`say: skipped (${e.message})`));
+  }
+}
+// Esc, from the session files: the turn is over, though no hook said so.
+function escapes() {
+  for (const { file, at } of transcript.interrupts()) {
+    const sid = sessions.escaped(file, at);
+    if (!sid) continue;
+    console.log(`esc: ${sessions.nameFor(sid)}`);
+    dropHeld(sid);
+    react({ hook_event_name: "Interrupted", session_id: sid });
+  }
+}
+
+// What the chip above the widget shows: who needs you, then a coach suggestion, then a notice (song ready,
+// recording saved), then the "not connected" warning (short enough for the chip; the full line is its tooltip). Fix opens Settings.
 const WARN_CHIP = { "Not connected to Claude Code": "Not connected", "Claude Code's settings can't be read": "Can't read settings" };
 function chipNow() {
-  const s = settings.coach && coach.suggestion();
+  const waiting = waitsNow().find((w) => !waitHidden.has(w.id));
+  if (waiting) return { kind: "wait", text: waiting.text, icon: "", title: "Waiting for your answer" };
+  const s = settings.coach && !settings.cuesOnly && coach.suggestion();
   if (s) return { kind: "coach", text: s.text, icon: s.dir > 0 ? "▲" : "▼", applied: !!s.applied };
   if (notice) return { kind: "notice", text: notice.text, icon: notice.file ? "▶" : "✓" };
   const w = connectWarn();
@@ -687,7 +763,19 @@ function logPayload(p, extra) {
 }
 
 const GRACE_MS = 1500;
-const graced = new Map();   // tool_use_id -> timer for a shell call still inside its grace window
+const graced = new Map();   // tool_use_id -> { sid, timer, held } for a shell call still inside its grace window (held: past it, but waiting on your permission)
+// The window ended. Still waiting on a permission prompt? Then it hasn't started: stay quiet (and ducked), and look again,
+// so a long command you approved is still heard. The session's next event ends the wait (see startServer).
+function graceOver(p, g) {
+  if (mood.waiting(p.session_id)) { g.held = true; g.timer = setTimeout(graceOver, GRACE_MS, p, g); return; }
+  graced.delete(p.tool_use_id);
+  react(p);
+}
+
+// The session moved on while a command waited for permission: you said no, or it's over.
+function dropHeld(sid, except) {
+  for (const [k, g] of graced) if (g.held && g.sid === sid && k !== except) { clearTimeout(g.timer); graced.delete(k); }
+}
 
 // Lead shapes the bed and plays the main voice; band sessions play their own quieter voice; past the cap, silent.
 function react(p) {
@@ -695,7 +783,7 @@ function react(p) {
   mood.onHook(p, voice === 0);
   push(true);
   const hit = mood.hitFor(p);
-  if (hit && voice !== null) { engine?.webContents.send("hit", { kind: hit, voice }); sessionlog.hit(hit, voice); }
+  if (hit) sendHit(hit, p.session_id);
   if (hit === "win" || hit === "commit") widget?.webContents.send("celebrate");
   if (settings.liveVocals && voice === 0) {
     if (settings.callResponse && (p.hook_event_name === "UserPromptSubmit" || p.hook_event_name === "Stop")) callResponse(p);
@@ -734,6 +822,7 @@ async function callResponse(p) {
 const CR_GAP_MS = 3000;   // a quick reply still gets its answer in after the call
 async function chop(text, gap = CHOP_GAP_MS) {
   if (packs().find((p) => p.name === activePack)?.chops === false) return;   // a pack that wants quiet (extreme focus)
+  if (settings.cuesOnly) return;
   if (chopBusy || Date.now() - lastChop < gap || settings.muted || !mood.snapshot().active) { console.log("chop: skipped (busy, too soon, muted or silent)"); return; }
   chopBusy = true; lastChop = Date.now();
   try {
@@ -754,19 +843,27 @@ function wellFormed(p) {
   return true;
 }
 
+const ROUTES = new Set(["/hook", "/hook/codex", ...Object.keys(OTHERS).map((t) => `/hook/${t}`)]);
 function startServer() {
   const server = http.createServer((req, res) => {
     // Host check blocks web pages (DNS rebinding) from posting fake events.
     // Host check blocks DNS rebinding; browsers send Origin on every POST (even no-cors), Claude Code never does.
-    if (req.method !== "POST" || (req.url !== "/hook" && req.url !== "/hook/codex") || !HOSTS.has(req.headers.host) || req.headers.origin !== undefined) { res.writeHead(404).end(); return; }
-    const fromCodex = req.url === "/hook/codex";
+    if (req.method !== "POST" || !ROUTES.has(req.url) || !HOSTS.has(req.headers.host) || req.headers.origin !== undefined) { res.writeHead(404).end(); return; }
+    const fromCodex = req.url === "/hook/codex", other = req.url.slice("/hook/".length);
     const chunks = []; let size = 0;
     req.on("data", (c) => { size += c.length; if (size <= MAX_BODY) chunks.push(c); });
     req.on("end", () => {
-      res.writeHead(200).end();   // empty 2xx = no-op for Claude Code; never add context or decisions
+      res.writeHead(200).end(OTHERS[other] ? "{}" : "");   // empty 2xx = no-op for Claude Code, {} for the tools that want JSON; never add context or decisions
       if (size > MAX_BODY) return;
       let p; try { p = JSON.parse(Buffer.concat(chunks)); } catch { return; }
       if (!wellFormed(p)) return;
+      if (OTHERS[other]) {
+        const qs = OTHERS[other].normalise(p) ?? [];
+        logPayload(qs.at(-1) ?? { hook_event_name: String(p.hook_event_name ?? p.hookEventName) }, { src: other, sent: Object.keys(p).sort() });
+        for (const q of qs) heard(q);
+        return;
+      }
+      if (p.cursor_version !== undefined) return;   // Cursor can run Claude Code's hooks too: it has its own switch, and shouldn't count twice
       if (fromCodex) {   // log what Codex really sent (key names and types only), then speak Claude Code's shape from here on
         logPayload(p, { src: "codex", response: p.tool_response === undefined ? undefined : codex.shapeOf(p.tool_response) });
         p = codex.normalise(p);
@@ -774,27 +871,33 @@ function startServer() {
       }
       if (typeof p.cwd === "string" && path.resolve(p.cwd).toLowerCase() === lyricsCwd().toLowerCase()) return;   // our own lyrics call, not you working
       if (!fromCodex) logPayload(p);
-      if (settings.coach) coach.onHook(p);   // frustration signals; reads the prompt text in memory only
-      noteActivity();
-      transcript.watch(p.transcript_path);
-      sessionlog.transcript(p.transcript_path);   // the path only, so lyrics can find this block's words later
-      const leadBefore = sessions.lead();
-      sessions.note(p);
-      if (sessions.lead() !== leadBefore) leadChanged();
-      // Grace window: a shell call (Bash / PowerShell) only reacts if it's still running after GRACE_MS; quick ones stay silent.
-      const id = p.tool_use_id, ev = p.hook_event_name;
-      if (ev === "PreToolUse" && mood.isShell(p.tool_name) && id) {
-        // Still waiting on a permission prompt when the window ends? Then it hasn't started: stay quiet (and ducked).
-        graced.set(id, setTimeout(() => { graced.delete(id); if (!mood.waiting(p.session_id)) react(p); }, GRACE_MS));
-        return;
-      }
-      if (graced.has(id)) {   // finished (or failed) inside the window: no sound for the start, but it counts toward pace
-        clearTimeout(graced.get(id)); graced.delete(id);
-        mood.quickShell(sessions.voiceOf(p.session_id) === 0);
-      }
-      react(p);
+      heard(p);
     });
   });
+  // One event, in Claude Code's shape by now.
+  function heard(p) {
+    if (settings.coach) coach.onHook(p);   // frustration signals; reads the prompt text in memory only
+    noteActivity();
+    transcript.watch(p.transcript_path);
+    sessionlog.transcript(p.transcript_path);   // the path only, so lyrics can find this block's words later
+    const leadBefore = sessions.lead();
+    sessions.note(p);
+    if (sessions.lead() !== leadBefore) leadChanged();
+    // Grace window: a shell call (Bash / PowerShell) only reacts if it's still running after GRACE_MS; quick ones stay silent.
+    const id = p.tool_use_id, ev = p.hook_event_name;
+    if (ev === "PreToolUse" && mood.isShell(p.tool_name) && id) {
+      const g = { sid: p.session_id, held: false };
+      g.timer = setTimeout(graceOver, GRACE_MS, p, g);
+      graced.set(id, g);
+      return;
+    }
+    if (ev !== "Notification" && ev !== "PermissionRequest") dropHeld(p.session_id, id);
+    if (graced.has(id)) {   // finished (or failed) inside the window: no sound for the start, but it counts toward pace
+      clearTimeout(graced.get(id).timer); graced.delete(id);
+      mood.quickShell(sessions.voiceOf(p.session_id) === 0);
+    }
+    react(p);
+  }
   let tries = 0;
   server.on("error", (e) => {
     // the copy this launch replaced can still be letting go of the port: try again for up to 5 s
@@ -867,6 +970,7 @@ const sendOutputs = () => {
   engine?.webContents.send("audio-out", settings.audioOut);
   engine?.webContents.send("sound", settings.sound);
   engine?.webContents.send("mix", settings.mix);
+  engine?.webContents.send("cues", settings.cuesOnly);
 };
 ipcMain.on("engine:ready", (e) => { if (!fromEngine(e)) return; engineReady = true; last = ""; sendOutput(); sendOutputs(); push(); });
 const fromEngine = (e) => e.sender === engine?.webContents;
@@ -1026,7 +1130,7 @@ const actions = {
   setAutoLevel(v) { settings.autoLevel = v; saveSettings(); refreshTray(); },
   // Extras: on/off switches for everything beyond the soundtrack itself.
   setExtra(key, v) { if (key === "lyrics" && !v && settings.lastSong) settings.lastSong.lyrics = null;   // the lines made from your words don't outlive the switch
-    if (["coach", "autoSong", "mascot", "modelIntensity", "lyrics", "lyricsClaude", "vocals", "liveVocals", "callResponse"].includes(key)) { settings[key] = v; saveSettings(); push(); refreshTray(); } },
+    if (["coach", "autoSong", "mascot", "modelIntensity", "lyrics", "lyricsClaude", "vocals", "liveVocals", "callResponse", "cuesOnly", "motifs", "remind", "sayNeeds"].includes(key)) { settings[key] = v; saveSettings(); if (key === "cuesOnly") engine?.webContents.send("cues", v); push(); refreshTray(); } },
   // Settings: optional MIDI out to your own synths, and which audio device plays the built-in sound.
   // Sound options. key: melody | typing | mood | shuffle | fills; anything unknown is ignored.
   setSound(key, v) {
@@ -1113,6 +1217,8 @@ const actions = {
     if (c.kind === "coach") {
       const s = coach.suggestion();
       if (answer === "yes" && !s.applied) actions.levelStep(s.dir); else coach.dismiss();
+    } else if (c.kind === "wait") {
+      if (answer === "no") waitHidden.add(waitsNow().find((w) => !waitHidden.has(w.id)).id);
     } else if (c.kind === "warn") {
       if (answer === "yes") openSettings(); else warnDismissed = connectWarn();
     } else {
@@ -1192,6 +1298,7 @@ app.whenReady().then(async () => {
     setTimeout(() => engine?.webContents.reload(), 1000);
   });
   engine.loadFile("engine.html");
+  if (hooks.upgrade()) console.log(`claude code: hooks brought up to date in ${hooks.file()}`);   // connected with an older Vibeflo
   checkHooks();   // before the first view, so "not connected" isn't flashed (or missed) at start-up
   startServer();
   startTyping();
@@ -1208,19 +1315,21 @@ app.whenReady().then(async () => {
   setInterval(() => {
     if (++hookTick % 30 === 0) { const was = connectWarn(); checkHooks(); if (connectWarn() !== was) refreshTray(); }   // hooks edited outside the app
     const energyOf = transcript.poll();
+    escapes();
     if (sessions.tick()) { leadChanged(); refreshTray(); }
     mood.setTokenEnergy(energyOf(sessions.lead()?.transcript));
     mood.setIntensity(settings.modelIntensity ? intensityOf(sessions.lead()).value : 0.5);
     mood.tick();
+    nudge();
     push();
     // Only time when Claude is working and the music is audible counts (not Play-with-no-Claude, not muted).
     const snap = mood.snapshot();
-    const sug = settings.coach && coach.tick({ ...snap, active: snap.active && !settings.muted && mood.claudeActive() }, settings.checkin?.aim, (d) => levelOf(settings.pack) !== null && !!packStep(d));   // off the dial: no suggestions
+    const sug = settings.coach && !settings.cuesOnly && coach.tick({ ...snap, active: snap.active && !settings.muted && mood.claudeActive() }, settings.checkin?.aim, (d) => levelOf(settings.pack) !== null && !!packStep(d));   // off the dial: no suggestions
     if (sug) {
       console.log(`coach: ${sug.dir > 0 ? "harder" : "softer"} (${sug.reason})${settings.autoLevel ? ", auto-adjusting" : ""}`);
       if (settings.autoLevel) { coach.applied(); actions.levelStep(sug.dir, false); }
     }
-    const ck = JSON.stringify(chipNow());
+    const ck = JSON.stringify([chipNow(), waitsNow().map((w) => w.text)]);
     if (ck !== lastChip) { lastChip = ck; refreshTray(); }
     sessionlog.tick(Date.now(), { ...snap, active: snap.active && !settings.muted }, activePack, sessions.view().lead);
     // Block over (30 min without Claude)? Make its song, once.

@@ -26,7 +26,7 @@ function note(p, now = Date.now()) {
   if (p.cwd) s.cwd = p.cwd;
   if (p.transcript_path) s.transcript = p.transcript_path;
   if (typeof p.effort === "string") s.effort = p.effort;   // "low" | "medium" | "high" | "xhigh" | "max"
-  if (p.hook_event_name === "UserPromptSubmit") prompted = id;
+  if (p.hook_event_name === "UserPromptSubmit") { prompted = id; s.promptAt = now; }
   tick(now);
   return s;
 }
@@ -94,5 +94,9 @@ function view() {
 }
 
 const lead = () => sessions.get(leadId) ?? null;
+const folderOf = (id) => { const c = sessions.get(id)?.cwd; return c ? path.basename(c) : null; };
+const nameFor = (id) => (sessions.has(id) ? nameOf(sessions.get(id)) : "Claude");
+// The session whose file recorded an Esc at that time; null when you have prompted it again since (old news).
+const escaped = (file, at) => [...sessions.values()].find((s) => s.transcript === file && at >= (s.promptAt ?? 0))?.id ?? null;
 
-module.exports = { note, tick, setMode, view, lead, voiceOf };
+module.exports = { note, tick, setMode, view, lead, voiceOf, folderOf, nameFor, escaped };

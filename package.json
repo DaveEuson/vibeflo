@@ -1,7 +1,7 @@
 {
   "name": "vibeflo",
   "productName": "Vibeflo",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "description": "Adaptive soundtrack for vibecoding with Claude Code",
   "license": "MIT",
@@ -15,6 +15,7 @@
   "scripts": {
     "start": "electron .",
     "demo": "node scripts/demo.js",
+    "test": "node --test test/signals.test.js test/waiting.test.js test/card.test.js test/tools.test.js && node scripts/replay.js --check",
     "mood:check": "node scripts/replay.js --check",
     "pack:placeholder": "node scripts/make-placeholder-pack.js",
     "install-hooks": "node scripts/install-hooks.js",

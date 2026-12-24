@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld("vt", {
   // sound options (tray → Sound) and shuffle
   onSound: on("sound"),
   onMix: on("mix"),
+  onCues: on("cues"),
+  onSay: on("say"),
   onShuffle: on("shuffle"),
   soundNow: (picks) => ipcRenderer.send("sound:now", picks),
   trackChanged: () => ipcRenderer.send("dj:track"),
@@ -59,6 +61,9 @@ contextBridge.exposeInMainWorld("vt", {
   galleryList: () => ipcRenderer.invoke("gallery:list"),
   galleryPlaying: (on) => ipcRenderer.send("gallery:playing", !!on),
   galleryReveal: (id) => ipcRenderer.send("gallery:reveal", id),
+  // the session card: its numbers down, the finished picture up ("save" next to the song, or "copy")
+  galleryCard: (id) => ipcRenderer.invoke("gallery:card", id),
+  galleryCardOut: (id, how, png) => ipcRenderer.invoke("gallery:card-out", id, how, png),
   galleryDelete: (id) => ipcRenderer.invoke("gallery:delete", id),
   // settings window: the tray's view comes down, action names (checked in main) go up
   onSettings: on("settings:state"),

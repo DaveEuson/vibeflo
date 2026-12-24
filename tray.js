@@ -45,9 +45,10 @@ function createTray(actions) {
     lastKey = key;
     const ss = s.sessions;
     tray.setImage(icon(s.playing && !s.muted));
-    tray.setToolTip(`Vibeflo: ${s.nowPlaying}`);
+    tray.setToolTip(`Vibeflo: ${s.waits[0] ?? s.nowPlaying}`.slice(0, 120));   // Windows cuts tooltips at 127
     const c = s.chip, mb = (n) => `${Math.round(n / 1e6)} MB`;
     const menu = Menu.buildFromTemplate([
+      ...s.waits.map((label) => ({ label, enabled: false })),   // who needs you, longest wait first
       { label: s.nowPlaying, enabled: false },
       // the widget's chip, for when the widget is off: a coach suggestion (click to take it) or a notice (click to play the song)
       ...(c?.kind === "coach" ? [{ label: c.applied ? c.text : `${c.icon} ${c.text}`, click: () => actions.chip("yes") }] : []),
@@ -59,6 +60,7 @@ function createTray(actions) {
       { type: "separator" },
       // Same as the widget's play button: Stop mutes; Play unmutes and keeps playing with no agent activity, until stopped.
       { label: s.playing && !s.muted ? "Stop" : "Play", click: actions.togglePlay },
+      { label: "Cues only (no music)", type: "checkbox", checked: s.cuesOnly, click: (item) => actions.setExtra("cuesOnly", item.checked) },
       { label: "Shuffle now", click: actions.shuffleNow },
       { label: "Push it (harder)", enabled: s.canUp, click: () => actions.levelStep(1) },
       { label: "Bring it down (softer)", enabled: s.canDown, click: () => actions.levelStep(-1) },

@@ -145,6 +145,10 @@ const C = {
   Bbmaj7: [46, 53, 57, 62, 65], Gm7: [43, 53, 58, 62, 65], A7sus4: [45, 55, 62, 64, 69], Bbmaj9: [46, 57, 60, 62, 65],
   Am7: [45, 55, 60, 64, 67], Fmaj7: [41, 52, 57, 60, 64], Dm7: [38, 53, 57, 60, 65], Cadd9: [36, 52, 55, 62, 67],
 };
+const DK = {   // plain dark voicings: root, then fifths and octaves around a minor third (no jazz extensions)
+  Dm: [38, 50, 57, 62, 65], F: [41, 53, 57, 60, 65], Gm: [43, 50, 55, 58, 62], Bb: [46, 50, 58, 62, 65],
+  Eb: [39, 51, 55, 58, 63], A5: [45, 52, 57, 64, 69], C5: [36, 48, 55, 60, 67],
+};
 // Major (brighter) chords in D, for the sections that play when things resolve or right after a win.
 const M = {
   Dmaj9: [38, 54, 57, 61, 64], Gmaj9: [43, 54, 57, 59, 62], Bm9: [47, 54, 57, 61, 62], A69: [45, 52, 57, 59, 61],
@@ -399,8 +403,8 @@ function focusSection(CH, v) {
 
 // ---- bass music: 140 BPM half-time. Kick on 1, snare on 3, wobble bass, dark stabs ----
 const BASS_SECTIONS = [
-  [C.Dm9, C.Bbmaj7, C.Gm7, C.A7sus4], [C.Dm7, C.Gm9, C.Bbmaj9, C.C9],
-  [C.Gm9, C.Dm9, C.Gm7, C.A7sus4], [C.Dm9, C.Fmaj7, C.Bbmaj7, C.A7sus4],
+  [DK.Dm, DK.Bb, DK.Gm, DK.A5], [DK.Dm, DK.Gm, DK.Bb, DK.C5],
+  [DK.Gm, DK.Dm, DK.Gm, DK.A5], [DK.Dm, DK.F, DK.Bb, DK.A5],
 ];
 const BASS_KICKS = [[[0], [0, 10]], [[0, 3], [0, 11]], [[0], [0, 6, 10]], [[0, 10], [0, 3, 14]]];
 const BASS_WOB = [2, 3, 4, 6];   // wobbles per two beats, per section
@@ -537,13 +541,15 @@ function liquidSection(CH, v) {
   const [K, Sn, G] = DNB_BEATS[v];
   for (let bar = 0; bar < 16; bar++) {
     const t0 = bar * 4 * B;
-    for (const s of K) L.voice(beat, t0 + step(s), 0.35, kickK(1, { ratio: 1.4, dur: 0.16, syn: [170, 50, 0.16, 0.5] }));   // liquid: short and tight
+    for (const s of K) L.voice(beat, t0 + step(s), 0.35, kickK(1, { ratio: 1.4, dur: 0.16, syn: [190, 58, 0.15, 1.3] }));   // liquid: short and tight, with enough body to stand out of the sub
     for (const s of Sn) L.voice(beat, t0 + step(s), 0.5, kitSnare("mid", s === 15 ? 0.5 : 1));
     for (const s of G) L.voice(beat, t0 + step(s), 0.4, kitSnare("mid", 0.25));
-    for (let s = 0; s < 16; s += 2) L.voice(beat, t0 + step(s), 0.15, hat(s % 4 ? 0.45 : 0.3));
-    for (let s = 1; s < 16; s += 2) L.voice(beat, t0 + step(s), 0.1, hat(v >= 2 ? 0.22 : 0.12));   // rolling 16ths underneath
+    for (let s = 0; s < 16; s += 2) L.voice(beat, t0 + step(s), 0.15, hat(s % 4 ? 0.95 : 0.65));
+    for (let s = 1; s < 16; s += 2) L.voice(beat, t0 + step(s), 0.1, hat(v >= 2 ? 0.42 : 0.3));   // rolling 16ths underneath
   }
-  mixInto(beat, dnbBass(L, CH, K, 0.25), 1);   // liquid: mostly sub, a soft reese
+  // liquid: mostly sub, a soft growl; it makes room for every kick
+  const hits = Array.from({ length: 16 }, (_, bar) => K.map((s) => bar * 4 * B + step(s))).flat();
+  mixInto(beat, duck(dnbBass(L, CH, K, 0.25), hits, 0.6, 0.09), 0.6);
 
   return { ambient, keys, beat, resolve: resolveLayer(L, CH, v, true) };
 }
@@ -552,10 +558,6 @@ function liquidSection(CH, v) {
 // high-passed break rolling underneath; a growl bass that rolls with the kick; dark, plain minor chords held as
 // atmosphere, with the odd low stab. Patterns per section: roller, stepper (half-time), jungle, skippy roller.
 // Variant sections drop the kick and bass out on bars 8 and 16, before the phrase turns. ----
-const DK = {   // plain dark voicings: root, then fifths and octaves around a minor third (no jazz extensions)
-  Dm: [38, 50, 57, 62, 65], F: [41, 53, 57, 60, 65], Gm: [43, 50, 55, 58, 62], Bb: [46, 50, 58, 62, 65],
-  Eb: [39, 51, 55, 58, 63], A5: [45, 52, 57, 64, 69], C5: [36, 48, 55, 60, 67],
-};
 const DNB_HARD_SECTIONS = [[DK.Dm, DK.Dm, DK.Bb, DK.A5], [DK.Dm, DK.Eb, DK.Dm, DK.C5], [DK.Gm, DK.Dm, DK.Bb, DK.A5], [DK.Dm, DK.Bb, DK.Gm, DK.A5]];
 const DNB_HARD_BRIGHT = [[DK.F, DK.C5, DK.Bb, DK.Dm], [DK.Bb, DK.F, DK.C5, DK.Dm]];   // the relative major: lifts, still dark
 // per pattern: two bars of [kicks, snares, ghost snares] (16th steps), the break under it, and the bass rhythm
@@ -770,6 +772,7 @@ function boomBapSection(CH, v) {
 const TECHNO_SECTIONS = [[DK.Dm, DK.Dm, DK.Gm, DK.Dm], [DK.Dm, DK.Eb, DK.Dm, DK.Eb], [DK.Gm, DK.Dm, DK.Gm, DK.A5], [DK.Dm, DK.F, DK.Gm, DK.Dm]];
 const TECHNO_BRIGHT = [[DK.F, DK.F, DK.Bb, DK.F], [DK.Bb, DK.F, DK.Bb, DK.Dm]];
 const TECHNO_STABS = [[3, 10], [3, 7, 10, 14], [2, 6, 11], [3, 10, 13]];
+const techKick = () => { const k = kick(82, 47, 0.24, 1), fn = (t) => 1.25 * k(t); fn.kick = 1; return fn; };   // the loudest thing in the low end
 function technoSection(CH, v) {
   const L = loop(130, 8), B = L.beat, st = (s) => s * B / 4;
   const dark = lowpass(Float32Array.from({ length: L.buf().length }, () => rnd() * 0.03), 900);   // a dark hiss
@@ -784,13 +787,14 @@ function technoSection(CH, v) {
   const beat = L.buf(), bass = L.buf();
   for (let bar = 0; bar < 8; bar++) {
     const c = CH[bar >> 1], t0 = bar * 4 * B, root = hz(c[0]);
-    for (let q = 0; q < 4; q++) L.voice(beat, t0 + q * B, 0.6, kick(70, 40, 0.3, 1));
-    for (let q = 0; q < 4; q++) L.voice(beat, t0 + q * B + B / 2, 0.4, hat(0.6, true));   // the offbeat open hat
-    for (let s = 1; s < 16; s += 2) L.voice(beat, t0 + st(s), 0.2, hat(0.22 + 0.1 * (s % 4 === 3)));   // 16th ghosts
+    for (let q = 0; q < 4; q++) L.voice(beat, t0 + q * B, 0.6, techKick());
+    for (let q = 0; q < 4; q++) L.voice(beat, t0 + q * B + B / 2, 0.4, hat(0.95, true));   // the offbeat open hat
+    for (let s = 1; s < 16; s += 2) L.voice(beat, t0 + st(s), 0.2, hat(0.42 + 0.14 * (s % 4 === 3)));   // 16th ghosts
     if (bar % 2) for (const q of [1, 3]) L.voice(beat, t0 + q * B, 0.4, clapS(0.55));
     for (let q = 0; q < 4; q++) L.voice(bass, t0 + q * B + B / 2, B / 2, houseBass(root, B / 2));   // between the kicks
   }
-  mixInto(beat, lowpass(bass, 700), 1.2); lowpass(beat, 11000);
+  duck(lowpass(bass, 600), Array.from({ length: 32 }, (_, q) => q * B), 0.9, 0.07);   // under the kick, never level with it
+  mixInto(beat, bass, 0.62); lowpass(beat, 17000);
   return { ambient, keys, beat, resolve: resolveLayer(L, CH, v, true) };
 }
 
@@ -849,7 +853,7 @@ const PACKS = [
     },
   },
   {
-    name: "bass", level: 1, home: "F", style: { lead: { inst: "piano" }, hits: "synth" }, bpm: 140, bars: 8, sections: BASS_SECTIONS, make: bassSection, pump: 0.4, fill: { vel: 0.9, crash: 0.35 },
+    name: "bass", level: 1, home: "F", bright: DNB_HARD_BRIGHT, relative: true, style: { lead: { inst: "piano" }, hits: "synth" }, bpm: 140, bars: 8, sections: BASS_SECTIONS, make: bassSection, pump: 0.4, fill: { vel: 0.9, crash: 0.35 },
     layers: {
       ambient: { explore: [0.9, 0.6], build: [0.4, 0.25], resolve: [0.6, 0.6] },
       keys: { explore: [0.2, 0.5], build: [0.5, 0.7] },

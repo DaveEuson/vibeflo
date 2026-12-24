@@ -19,7 +19,18 @@ function watch(file, now = Date.now()) {
   files.set(file, { offset: size, carry: Buffer.alloc(0), lastId: null, lastOut: 0, samples: [], seen: now });   // start at the end: history isn't current burn
 }
 
+// You pressed Esc: Claude Code writes exactly this as your turn (a sub-agent's own is marked isSidechain).
+const ESC = /^\[Request interrupted by user(?: for tool use)?\]$/;
+function escAt(line) {
+  if (!line.includes("[Request interrupted by user")) return null;
+  let o; try { o = JSON.parse(line); } catch { return null; }
+  const c = o.message?.content;
+  if (o.type !== "user" || o.isSidechain || !Array.isArray(c) || c.length !== 1 || !ESC.test(c[0]?.text)) return null;
+  return Date.parse(o.timestamp) || null;
+}
+
 function handleLine(ent, line, now) {
+  ent.esc = escAt(line) ?? ent.esc;
   if (!line.includes('"type":"assistant"') || !line.includes('"usage"')) return;
   let o; try { o = JSON.parse(line); } catch { return; }
   if (o.message?.model) ent.model = o.message.model;   // e.g. "claude-opus-5-5": feeds intensity
@@ -59,6 +70,13 @@ function poll(now = Date.now()) {
   };
 }
 
+// Every Esc since the last call: [{ file, at }].
+function interrupts() {
+  const out = [];
+  for (const [file, ent] of files) if (ent.esc) { out.push({ file, at: ent.esc }); ent.esc = null; }
+  return out;
+}
+
 const modelOf = (file) => files.get(file)?.model ?? null;
 
-module.exports = { watch, poll, modelOf };
+module.exports = { watch, poll, interrupts, modelOf };

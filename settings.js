@@ -61,10 +61,20 @@ function render(s) {
   const devices = [...o.audioDevices, ...(o.audioOut && !o.audioDevices.some((d) => d.id === o.audioOut) ? [{ id: o.audioOut, name: "Saved device (not connected)" }] : [])];
   const voices = [...new Set([...s.voices, ...(s.voice ? [s.voice] : [])])];
 
+  const other = (id, name, limits) => {
+    const f = s[`${id}File`], state = s[id];
+    return toggle(id, `Connect ${name}`, {
+      on: `${name} tells Vibeflo what it's doing (hooks in ${f}). Your own hooks stay. Early support: ${limits}.`,
+      partial: `Some of Vibeflo's ${name} hooks are missing: switch on to add them again.`,
+      off: `Early support: ${limits}. Adds hooks to ${f} (a backup is kept); your own hooks stay. Needs curl.`,
+      error: `${f} can't be read as ${name} hooks (bad JSON or an unexpected layout), so Vibeflo won't touch it. Fix it, then reopen Settings.`,
+    }[state], state === "on", (v) => act(`set${name}`, v), state !== "error");
+  };
+
   $("main").replaceChildren(
     section("Coding tools",
       s.warn ? el("div", { className: "callout", role: "alert" }, el("span", { textContent: `${s.warn}. The music can't follow your work until it is.` }),
-        s.warn.startsWith("Codex") ? button("fix", "Repair", () => act("setCodex", true))   // the button fixes the tool the warning names
+        ["Codex", "Cursor", "Antigravity"].some((t) => s.warn.startsWith(t)) ? button("fix", "Repair", () => act(`set${s.warn.split(" ")[0]}`, true))   // the button fixes the tool the warning names
         : s.claude !== "on" && s.claude !== "error" ? button("fix", s.claude === "partial" ? "Repair" : "Connect Claude Code", () => act("setClaude", true)) : null) : null,
       toggle("claude", "Connect Claude Code", {
         on: `Claude Code tells Vibeflo what it's doing (hooks in ${s.claudeFile}). Your own hooks stay.`,
@@ -77,7 +87,9 @@ function render(s) {
         partial: "Some of Vibeflo's Codex hooks are missing: switch on to add them again.",
         off: `Vibeflo hears nothing from Codex until this is on. It adds hooks to ${s.codexFile} (a backup is kept); your own hooks stay. Needs curl (built into Windows 10 and 11). Early support.`,
         error: `${s.codexFile} isn't valid Codex hooks (bad JSON or an unexpected layout), so Vibeflo won't touch it. Fix it, then reopen Settings.`,
-      }[s.codex], s.codex === "on", (v) => act("setCodex", v), s.codex !== "error")),
+      }[s.codex], s.codex === "on", (v) => act("setCodex", v), s.codex !== "error"),
+      other("cursor", "Cursor", "commands are heard when they finish, and it can't tell when Cursor is waiting for your approval. For the desktop app Cursor's docs now call Grok Build"),
+      other("antigravity", "Antigravity", "Google's follow-up to Gemini CLI: its app, CLI and IDE. It hears questions Antigravity asks you, but not when it's waiting for your approval")),
     section("Music",
       choose("pack", "Pack", "the level dial: + harder, − softer", s.packs.map((p) => [p.name, p.level === null ? p.name : `${p.level > 0 ? "+" : ""}${p.level}  ${p.name}`]), s.pack, (v) => act("setPack", v)),
       ownMixRow(s),
@@ -87,7 +99,12 @@ function render(s) {
       s.projectStyle && s.project ? row(`Leading session's folder: ${s.project.name}`, `${s.project.pack ? `its style: ${s.project.pack}` : "no style saved yet: the pack you pick now becomes its style"} · only the folder name is used`, button("forget", "Forget", () => act("forgetProjectStyle"), !!s.project.pack)) : null,
       row("Volume", null, [vol, volText]),
       toggle("muted", "Mute", null, s.muted, (v) => act("setMuted", v)),
+      toggle("cuesOnly", "Cues only", "no music: just the alerts and the big moments (tests, commits, failures, done), to play over your own", s.cuesOnly, (v) => act("setExtra", "cuesOnly", v)),
       toggle("widget", "Floating widget", null, s.widget, (v) => act("setWidget", v))),
+    section("When Claude needs you",
+      toggle("motifs", "A sound per project", "three notes of the project's own before \"needs you\" and \"done\"", s.motifs, (v) => act("setExtra", "motifs", v)),
+      toggle("remind", "Remind me", "plays again while a prompt waits: after 30 seconds, then less and less often", s.remind, (v) => act("setExtra", "remind", v)),
+      toggle("sayNeeds", "Say the project's name", "your computer's voice, once per prompt: \"cart needs you\"", s.sayNeeds, (v) => act("setExtra", "sayNeeds", v))),
     section("Sound",
       choose("melody", "Melody", null, [["auto", "Pack default"], ["on", "On"], ["low", "Low and quiet"], ["off", "Off"]], so.melody, (v) => act("setSound", "melody", v)),
       choose("typing", "Typing sound", null, [["auto", "Pack default"], ["kalimba", "Kalimba"], ["low", "Low vibraphone"], ["off", "Off"]], so.typing, (v) => act("setSound", "typing", v)),
@@ -107,7 +124,7 @@ function render(s) {
       toggle("vocals", "Sing the lyrics", "your computer's voice, in the song and its FL export", s.vocals, (v) => act("setExtra", "vocals", v), s.lyrics),
       toggle("liveVocals", "Live vocal chops", "faint words from your prompt, spoken as you work", s.liveVocals, (v) => act("setExtra", "liveVocals", v)),
       toggle("callResponse", "Call and response", "a line for your prompt, an answer from Claude's reply", s.callResponse, (v) => act("setExtra", "callResponse", v), s.liveVocals),
-      choose("voice", "Singing voice", null, [["", "System default"], ...voices.map((v) => [v, v.replace(/^Microsoft /, "")])], s.voice, (v) => act("setVoice", v), s.vocals || s.liveVocals),
+      choose("voice", "Voice", "for singing, vocal chops and spoken alerts", [["", "System default"], ...voices.map((v) => [v, v.replace(/^Microsoft /, "")])], s.voice, (v) => act("setVoice", v), s.vocals || s.liveVocals || s.sayNeeds),
       row("FL Studio template", s.flTemplate ? "set: exports include a .flp" : "an FL project with a Vibeflo export's stems in the Playlist",
         [button("flSet", s.flTemplate ? "Change…" : "Set…", () => act("setFlTemplate")), s.flTemplate ? button("flClear", "Clear", () => act("clearFlTemplate")) : null].filter(Boolean)),
       row("Your songs", null, [button("gallery", "Song gallery", () => act("openGallery")), button("folder", "Open folder", () => act("openSongs"))])),

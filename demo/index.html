@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hear Vibeflo in your browser</title>
+  <meta name="description" content="Vibeflo plays music that follows Claude Code. Hear it here without installing anything.">
+  <meta name="theme-color" content="#16151a">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="app/ui.css">
+  <link rel="stylesheet" href="app/bop.css">
+  <style>
+    :root { color-scheme: dark; }
+    body.app { font-size: 15px; line-height: 1.5; }
+    .page { box-sizing: border-box; max-width: 608px; margin: 0 auto; padding: 48px 24px 64px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
+    .app h1 { font-size: 28px; line-height: 1.2; }
+    .app h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+    .app p { margin: 0; }
+    .app .intro p { margin-top: 12px; }
+    .dim { color: var(--dim); }
+    .app a { color: var(--fg); text-underline-offset: 3px; }
+    .app button { min-height: 44px; padding: 8px 16px; }
+    .app [aria-disabled="true"] { opacity: 0.45; cursor: default; }
+
+    .stage { background: var(--card); border-radius: var(--r-card); padding: 24px; }
+    .now { display: flex; align-items: center; gap: 24px; min-height: 112px; }
+    .words { flex: 1; min-width: 0; }
+    #what { font-size: 18px; font-weight: 600; line-height: 1.3; }
+    .app #hear { margin-top: 4px; color: var(--dim); }
+    #slot { flex: none; width: 78px; height: 96px; --beat: 0.75s; --amp: 0.5; }
+    #bop { display: block; width: 100%; height: 100%; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+    .app #play { min-width: 96px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+    .app #play:hover { background: var(--accent); filter: brightness(1.08); }
+
+    fieldset { margin: 24px 0 0; padding: 0; border: 0; min-width: 0; }
+    legend { padding: 0; margin-bottom: 8px; color: var(--dim); font-size: 13px; }
+    .genres { display: flex; flex-wrap: wrap; gap: 8px; }
+    .genres label { position: relative; display: grid; place-items: center; min-height: 44px; box-sizing: border-box; padding: 8px 16px; background: var(--chip); border-radius: var(--r-ctl); cursor: pointer; }
+    .genres label:hover { background: var(--chip-hi); }
+    .genres input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+    .genres label:has(:checked) { box-shadow: inset 0 0 0 2px var(--accent); }
+    .genres label:has(:focus-visible) { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+    .events { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .app .events button { padding: 8px; }
+    .app .events .waiting { background: var(--accent); color: var(--on-accent); }
+
+    .get { padding: 12px 16px; background: var(--chip); border-radius: var(--r-ctl); font-weight: 500; line-height: 20px; }
+    .app .get { text-decoration: none; }
+    .get:hover { background: var(--chip-hi); }
+    .links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-top: 16px; }
+    footer { padding-top: 24px; border-top: 1px solid var(--line); color: var(--dim); font-size: 13px; }
+    .app footer p + p { margin-top: 12px; }
+    @media (max-width: 480px) {
+      .page { padding: 24px 16px 48px; gap: 24px; }
+      .stage { padding: 16px; }
+      .now { gap: 16px; min-height: 128px; }
+      #slot { width: 65px; height: 80px; }
+      .events { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body class="app">
+  <div class="page">
+    <div class="intro">
+      <h1>Vibeflo</h1>
+      <p>Music that follows Claude Code. It stays calm while Claude reads, brings in the beat when it edits, and drops right down when it needs you.</p>
+    </div>
+
+    <section class="stage" aria-label="Player">
+      <div class="now">
+        <div class="words" aria-live="polite">
+          <p id="what">Hear a coding session</p>
+          <p id="hear">Loads about <span id="size">8</span> MB of music the first time.</p>
+        </div>
+        <div id="slot"><!-- bop --></div>
+      </div>
+      <div class="controls">
+        <button id="play" type="button">Play</button>
+        <button id="session" type="button">Play a fake session</button>
+      </div>
+      <fieldset>
+        <legend>Genre</legend>
+        <div class="genres">
+          <label><input type="radio" name="pack" value="lofi" checked>Lofi</label>
+          <label><input type="radio" name="pack" value="ambient">Ambient</label>
+          <label><input type="radio" name="pack" value="dnb">Drum &amp; bass</label>
+        </div>
+      </fieldset>
+    </section>
+
+    <section>
+      <h2>Send one event yourself</h2>
+      <div class="events">
+        <button type="button" data-ev="read">Read</button>
+        <button type="button" data-ev="edit">Edit</button>
+        <button type="button" data-ev="run">Run</button>
+        <button type="button" data-ev="fail">Fails</button>
+        <button type="button" data-ev="pass">Tests pass</button>
+        <button type="button" data-ev="commit">Commit</button>
+        <button type="button" data-ev="ask" id="ask">Needs you</button>
+        <button type="button" data-ev="done">Done</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Use it with your own sessions</h2>
+      <p class="dim">The app is free and open source. It runs on Windows, with an early macOS version, and has more genres than the three here.</p>
+      <div class="links">
+        <a class="get" href="https://github.com/DaveEuson/vibeflo/releases/latest">Download the app</a>
+        <a href="https://github.com/DaveEuson/vibeflo">Source on GitHub</a>
+      </div>
+    </section>
+
+    <footer>
+      <p>This page runs the app's own music engine. The events are made up, and it reads nothing from your computer.</p>
+      <p>Lofi, ambient and the electric piano use samples from <a href="https://github.com/sfzinstruments/jlearman.jRhodes3d">jRhodes3d</a> by Jeff Learman, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, shortened and compressed here. <a href="https://github.com/DaveEuson/vibeflo/blob/main/CREDITS.md">All credits</a>.</p>
+      <p>Vibeflo is an independent project, not made or endorsed by Anthropic.</p>
+    </footer>
+  </div>
+  <script src="app/mood.js"></script>
+  <script src="demo.js"></script>
+</body>
+</html>
