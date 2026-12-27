@@ -65,6 +65,7 @@ async function loadEngine() {
   window.AudioContext = function () { window.AudioContext = Real; return ctx; };   // the engine's own `new AudioContext()` gets this one
   navigator.requestMIDIAccess = async () => ({ outputs: new Map() });   // the app can play a synth over MIDI; here it would only raise a permission prompt
   await script("app/Tone.js");
+  await script("app/dj.js");
   await script("app/engine.js");
   await engineReady;
   loaded = true;

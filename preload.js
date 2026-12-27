@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld("vt", {
   onShuffle: on("shuffle"),
   soundNow: (picks) => ipcRenderer.send("sound:now", picks),
   trackChanged: () => ipcRenderer.send("dj:track"),
+  trackEnding: () => ipcRenderer.send("dj:ending"),
   shuffleNow: () => ipcRenderer.send("widget:shuffle"),
   setVolume: (v, done) => ipcRenderer.send("widget:volume", v, !!done),
   ready: () => ipcRenderer.send("engine:ready"),

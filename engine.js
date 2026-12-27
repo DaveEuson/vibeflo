@@ -136,22 +136,12 @@ function setKey(manifest, section = {}) {
   root = KEYS[section.key ?? manifest.key] ?? 2;
 }
 
-// Keys follow the mood: sections can say their mode ("minor" darker, "major" brighter). want: the mode the moment
-// calls for, or null for any. Packs without modes (or without that mode) pick from all their sections.
-// Never the same section twice in a row.
-// allowed: the DJ's current set of sections (a Set of indices), used when it fits the mood.
-function pickSection(manifest, want, last, rand = Math.random, allowed = null) {
-  const all = manifest.sections.map((_, i) => i), fit = want ? all.filter((i) => manifest.sections[i].mode === want) : all;
-  let pool = fit.length ? fit : all;
-  const inSet = allowed ? pool.filter((i) => allowed.has(i)) : [];
-  if (inSet.length > 1 || (inSet.length === 1 && inSet[0] !== last)) pool = inSet;
-  const cand = pool.length > 1 ? pool.filter((i) => i !== last) : pool;
-  return cand[Math.floor(rand() * cand.length)];
-}
+// pickSection: dj.js, loaded before this file.
 
-// ---- The DJ. Every ~5 minutes it mixes in the next "track": a new melody (a two-bar motif, played in whatever
-// key is on), a new set of sections to rotate through, and a filter sweep up into it. A level change is a mix too. ----
-const TRACK_S = 300, SET_SIZE = 3;
+// ---- The DJ. Every ~5 minutes it mixes in the next "track": a new melody (two two-bar motifs taking turns, played
+// in whatever key is on) and a filter sweep up into it. Main may move to another genre for it (vt.trackEnding). All of
+// a pack's sections play before any comes back; each pack remembers where it was. A level change is a mix too. ----
+const TRACK_S = 300;
 // A motif: 5-8 notes on eighths across two bars, walking the scale, landing home. [{ step (16ths), deg, len (16ths) }]
 function makeMotif(rand = Math.random) {
   const n = 5 + Math.floor(rand() * 4), slots = new Set([0]);
@@ -164,7 +154,7 @@ function makeMotif(rand = Math.random) {
     return { step: 2 * e, deg, len: Math.min(4, 2 * ((at[k + 1] ?? 16) - e)) };
   });
 }
-let motif = null, djSet = null, trackStart = -1e9, djFilter = null, sec = null;   // sec: the playing section { start, len, chords }
+let motif = null, tunes = [], turn = 0, trackStart = -1e9, djFilter = null, sec = null;   // sec: the playing section { start, len, chords }
 
 // The melody against the chords: strong beats and long notes land on a chord tone; any other note a half step from
 // one steps onto it (that rub is what made the melody sound wrong over some chords). chord: MIDI notes, any octave.
@@ -184,17 +174,19 @@ function melodyNote(mo, n, rep, oct, chord) {
   const m = rep % 4 === 1 && n === mo.at(-1) ? noteOf(5, oct) - 5 : noteOf(n.deg + (rep % 4 === 3 ? 2 : 0), oct);
   return fitChord(m, chord, n.step % 8 === 0 || n.len >= 4);
 }
+// Two motifs per track: two sections of the first, two of the second, and round again.
+function newTunes() { tunes = [makeMotif(), makeMotif()]; turn = 0; motif = tunes[0]; }
+const lastHeard = {};   // per pack: section -> when it last played (a count)
+let played = 0;
 function newTrack(time, shuffled = false) {
-  motif = makeMotif();
-  const all = pack.manifest.sections.map((_, i) => i).sort(() => Math.random() - 0.5);
-  djSet = all.length > SET_SIZE ? new Set(all.slice(0, SET_SIZE)) : null;
+  newTunes();
   trackStart = Tone.now();
   if (time !== undefined) {   // sweep the bed up from muffled, like a DJ bringing a track in on the filter
     djFilter.frequency.cancelScheduledValues(time);
     djFilter.frequency.setValueAtTime(350, time);
     djFilter.frequency.exponentialRampToValueAtTime(20000, time + 6);
   }
-  console.log(`dj: next track (sections ${djSet ? [...djSet].map((i) => pack.manifest.sections[i].name).join(", ") : "all"})`);
+  console.log(`dj: next track (${pack.manifest.name})`);
   if ((sound.shuffle || shuffled) && time !== undefined) roll(shuffled ? "button" : "next track");
   if (time !== undefined) vt.trackChanged();   // main may drop a genre call on it (live chops)
 }
@@ -222,7 +214,7 @@ function applySound() { if (live) live.style = effectiveStyle(); if (lastMood) a
 function roll(why) {
   const pick = (a) => a[Math.floor(Math.random() * a.length)], keepOff = (k, v) => (sound[k] === "off" ? "off" : v);
   rolled = { melody: keepOff("melody", pick(["on", "on", "low", "low", "off"])), typing: keepOff("typing", pick(["kalimba", "low"])), mood: pick(["balanced", "brighter", "darker"]) };
-  motif = makeMotif();
+  newTunes();
   applySound();
   vt.soundNow(rolled);
   console.log(`dj: shuffled (${why}): melody ${rolled.melody}, typing ${rolled.typing}, ${rolled.mood}`);
@@ -606,8 +598,10 @@ function boundary(time) {
   if (swapped || skipping || (Tone.now() - trackStart > TRACK_S && lastMood?.active)) newTrack(time, skipping);
   skipping = false;
   const { manifest, sections } = pack;
-  const want = moodMode(lastMood), i = pickSection(manifest, want, current, Math.random, djSet);
+  const want = moodMode(lastMood), i = pickSection(manifest, want, current, Math.random, lastHeard[manifest.name] ??= new Map());
   current = i;
+  lastHeard[manifest.name].set(i, ++played);
+  motif = tunes[(turn++ >> 1) % 2];
   setKey(manifest, manifest.sections[i]);   // hits and typing follow the section's key from here
   for (const p of sections[i]) p.start(time);
   fillId = null;
@@ -615,6 +609,8 @@ function boundary(time) {
   lastMove = brk || sound.fills === false ? null : pickMove(lastMove, Object.keys(manifest.layers));
   sec = { start: time, len: manifest.bars * 4 * beatS, chords: manifest.sections[i].chords };
   arrange(pack.stage, time, sec.len, beatS, lastMove, manifest.sections[i].kicks ?? [], (manifest.pump ?? 0) * Math.min(1, (pack.beatGain?.gain.value ?? 0) / 0.5));
+  // The track's last section: main may pick another genre now, so it's loaded in time to be the next track.
+  if (lastMood?.active && !pending && time - trackStart + sec.len > TRACK_S) vt.trackEnding();
   console.log(`section ${manifest.sections[i].name}${manifest.sections[i].mode ? ` (${manifest.sections[i].mode}${want ? `, wanted ${want}` : ""})` : ""}${lastMove ? `, ${lastMove}` : ""}`);
   nextTick += manifest.bars * 4 * transport.PPQ;   // 4/4
   boundaryId = transport.scheduleOnce(boundary, `${nextTick}i`);

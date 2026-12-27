@@ -22,6 +22,7 @@ const tts = require("./tts");
 const { createTray } = require("./tray");
 const { motifOf, waitText } = require("./project");
 const { cardData } = require("./card");
+const { nextGenre } = require("./dj");
 
 const PORT = +process.env.VIBEFLO_PORT || 4777;   // override only for side-by-side testing; hooks point at 4777
 const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
@@ -84,6 +85,7 @@ let settings = { pack: "lofi", volume: 0.8, muted: false, widget: false, widgetP
   block: null,      // the current work block's log { file, song } (song: path once its session song is made)
   lastSong: null,   // { block, n, seed, title, project, startPack, file }: enough to re-render it for an FL Studio export
   projectStyle: true, projectPacks: {}, hotkeys: true,
+  djMoves: true, djHome: null,   // the DJ may change genre, near djHome: the one you (or auto-level, or a project's style) picked
   cuesOnly: false,   // no music, only the alerts and stingers: for playing over your own
   motifs: true, remind: true, sayNeeds: false,   // when Claude needs you: the project's own notes first, again while it waits, and its name out loud
   mix: { ...MIX_DEFAULT },
@@ -91,6 +93,8 @@ let settings = { pack: "lofi", volume: 0.8, muted: false, widget: false, widgetP
   packCatalog: true,
   appUpdates: true,   // Settings → Updates: new Vibeflo versions from GitHub Releases, installed when you quit
   avatar: "auto" };   // the widget's DJ: "auto" = each pack's own, or one name for every pack   // the genre menu lists packs you can download (nothing downloads until you press it)   // your own mix: packs rendered from this install's seed (null = not rendered yet)   // style per project: the pack you last picked while a project led, by its folder path
+let djTracks = 0;   // tracks since the genre last changed
+const djRecent = [];   // genres in the order they were last on
 let soundNow = null, voiceList = [], midiPorts = [], audioDevices = [], packBpm = 80, activePack = null, lastChip = "null";
 let engineReady = false, songBusy = false, notice = null, recStream = null, recFile = null, recBytes = 0;   // what the engine can see right now
 
@@ -151,6 +155,9 @@ function packStep(dir) {
   return cands[0]?.name ?? null;
 }
 
+// The genre that was picked, wherever the DJ has gone since.
+const homePack = () => (settings.djMoves && packs().some((p) => p.name === settings.djHome) ? settings.djHome : settings.pack);
+
 function loadSettings() {
   const mix = settings.mix, sound = settings.sound;   // the defaults, before a saved file replaces them
   try { Object.assign(settings, JSON.parse(fs.readFileSync(settingsFile, "utf8"))); } catch {}
@@ -158,6 +165,7 @@ function loadSettings() {
   settings.sound = { ...sound, ...(settings.sound && typeof settings.sound === "object" ? settings.sound : {}) };
   if (!settings.projectPacks || typeof settings.projectPacks !== "object") settings.projectPacks = {};
   if (!packs().some((p) => p.name === settings.pack)) settings.pack = packs().find((p) => p.name === "lofi")?.name ?? packs()[0]?.name ?? "lofi";
+  settings.pack = homePack();   // start from your pick, not from where the DJ had got to
 }
 function saveSettings(retry = true) {   // tmp + rename, so a crash mid-write never leaves a broken file
   try {
@@ -457,6 +465,7 @@ const FROM_SETTINGS = {
   },
   setExtra: (k, v) => actions.setExtra(String(k), bool(v)),
   setAutoLevel: (v) => actions.setAutoLevel(bool(v)),
+  setDjMoves: (v) => actions.setDjMoves(bool(v)),
   setVoice: (v) => { if (v === "" || voiceList.includes(v)) actions.setVoice(v); },
   setHotkeys: (v) => actions.setHotkeys(bool(v)),
   setMidiOut: (p) => { if (p === null || p === settings.midiOut || midiPorts.includes(p)) actions.setMidiOut(p); },
@@ -532,7 +541,7 @@ function refreshTray() {   // tray + widget views
     chip: chipNow(), downloading: downloading && { name: downloading.name, pct: Math.floor(100 * downloading.got / downloading.size) },
     more: !settings.packCatalog ? [] : catalog ? ((have) => catalog.filter((p) => !have.has(p.name)).map(({ name, size }) => ({ name, size })))(new Set(listPacks())) : catalogFailedAt ? [] : null,   // null: not fetched yet
     hotkeys: settings.hotkeys, hotkeyList: HOTKEYS.map(([keys, label], i) => ({ keys: keysLabel(hotkeysOn[i] ?? C_A + keys[0]), label, taken: settings.hotkeys && !hotkeysOn[i] })), canUp: !!packStep(1), canDown: !!packStep(-1),
-    volume: settings.volume, widget: settings.widget, autoLevel: settings.autoLevel, coach: settings.coach, autoSong: settings.autoSong, mascot: settings.mascot, avatar: settings.avatar, modelIntensity: settings.modelIntensity, lyrics: settings.lyrics, lyricsClaude: settings.lyricsClaude, vocals: settings.vocals, liveVocals: settings.liveVocals, callResponse: settings.callResponse, voice: settings.voice, voices: voiceList, sound: settings.sound, soundNow, recording: !!recStream, lastSong: settings.lastSong?.title ?? null, flTemplate: fs.existsSync(flTemplate()),
+    volume: settings.volume, widget: settings.widget, djMoves: settings.djMoves, autoLevel: settings.autoLevel, coach: settings.coach, autoSong: settings.autoSong, mascot: settings.mascot, avatar: settings.avatar, modelIntensity: settings.modelIntensity, lyrics: settings.lyrics, lyricsClaude: settings.lyricsClaude, vocals: settings.vocals, liveVocals: settings.liveVocals, callResponse: settings.callResponse, voice: settings.voice, voices: voiceList, sound: settings.sound, soundNow, recording: !!recStream, lastSong: settings.lastSong?.title ?? null, flTemplate: fs.existsSync(flTemplate()),
   };
   tray?.refresh(view);
   settingsWin?.webContents.send("settings:state", view);
@@ -598,7 +607,7 @@ function makeSong(block, auto) {
   const project = Object.entries(count).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "session";
   songBusy = true;
   songJob = { block: auto ? block : null, title: `${project} – ${stamp(log.start)}`, seed: Math.floor(Math.random() * 2 ** 31),
-    log: block.file, n: log.entries.length, project, startPack: startPack ?? settings.pack };
+    log: block.file, n: log.entries.length, project, startPack: startPack ?? homePack() };
   console.log(`song: making "${songJob.title}" from ${Math.round(log.entries.length / 60)} min of music`);
   engine.webContents.send("render-song", { entries: log.entries, startPack: songJob.startPack, title: songJob.title, project, seed: songJob.seed });
   return true;
@@ -730,7 +739,7 @@ const keysLabel = (k) => k.replace("CommandOrControl", process.platform === "dar
 function leadChanged() {
   logLead();
   const p = projectPack();
-  if (p && p !== settings.pack) { console.log(`style: ${p} for ${path.basename(leadCwd())}`); actions.setPack(p, false); }
+  if (p && p !== homePack()) { console.log(`style: ${p} for ${path.basename(leadCwd())}`); actions.setPack(p, false); }
 }
 
 function push(log = false) {
@@ -983,6 +992,7 @@ ipcMain.handle("pack:failed", (e, name) => {
   if (settings.pack === failed) {
     const others = packs().filter((p) => p.name !== failed);
     settings.pack = activePack && activePack !== failed ? activePack : (others.find((p) => p.name === "lofi") ?? others[0])?.name ?? failed;
+    if (settings.djHome === failed) settings.djHome = settings.pack;
     saveSettings(); refreshTray();
   }
   return settings.pack;
@@ -990,6 +1000,7 @@ ipcMain.handle("pack:failed", (e, name) => {
 // The engine says which pack is actually sounding (it swaps at a section boundary, so a little after you pick).
 ipcMain.on("pack:active", (e, name) => {
   if (!fromEngine(e)) return;
+  if (name !== activePack) { djTracks = 0; djRecent.push(String(name)); }
   activePack = String(name);
   packBpm = packs().find((p) => p.name === activePack)?.bpm ?? packBpm;   // Bop dances at the pack's tempo
   refreshTray();
@@ -1105,12 +1116,14 @@ const actions = {
   // chisle: reloading the engine page swaps packs with a ~1s gap; crossfade if that gap bothers.
   // Switching packs: the engine loads it in the background and crossfades at the next section boundary.
   // remember: a pick you made (not auto-level or a project's own style coming back), saved for the leading project
-  setPack(p, remember = true) {
+  // byDj: the DJ moving on, which leaves your pick (djHome) where it is
+  setPack(p, remember = true, byDj = false) {
     if (!packs().some((x) => x.name === p)) return;
+    settings.djHome = byDj ? homePack() : p;
     if (remember && settings.projectStyle && leadCwd()) { settings.projectPacks[leadCwd()] = p; saveSettings(); refreshTray(); }
-    if (p === settings.pack) return;
+    if (p === settings.pack) { saveSettings(); return; }
     settings.pack = p; saveSettings();
-    coach.levelChanged();
+    if (!byDj) coach.levelChanged();
     engine?.webContents.send("pack", p);
     console.log(`pack: ${p} (level ${levelOf(p) ?? "none"})`);
     refreshTray();
@@ -1127,6 +1140,7 @@ const actions = {
   resetMix() { settings.mix = { ...MIX_DEFAULT }; saveSettings(); sendOutputs(); refreshTray(); },
   setProjectStyle(v) { settings.projectStyle = v; saveSettings(); if (v) leadChanged(); refreshTray(); },
   forgetProjectStyle() { if (leadCwd()) { delete settings.projectPacks[leadCwd()]; saveSettings(); refreshTray(); } },
+  setDjMoves(v) { const home = homePack(); settings.djMoves = v; actions.setPack(home, false); refreshTray(); },   // off: back to your pick
   setAutoLevel(v) { settings.autoLevel = v; saveSettings(); refreshTray(); },
   // Extras: on/off switches for everything beyond the soundtrack itself.
   setExtra(key, v) { if (key === "lyrics" && !v && settings.lastSong) settings.lastSong.lyrics = null;   // the lines made from your words don't outlive the switch
@@ -1239,6 +1253,16 @@ const fromWidget = (e) => e.sender === widget?.webContents;
 ipcMain.on("chip", (e, answer) => { if (fromWidget(e)) actions.chip(answer); });
 ipcMain.on("widget:level", (e, dir) => { if (e.sender === widget?.webContents && (dir === 1 || dir === -1)) actions.levelStep(dir); });
 // The DJ mixed in a new track: mark it with a drop.
+// A track is about to end: every one or two, the DJ makes the next one a neighboring genre.
+ipcMain.on("dj:ending", (e) => {
+  if (!fromEngine(e) || !settings.djMoves || settings.muted || settings.cuesOnly) return;
+  if (++djTracks < 2 && Math.random() < 0.5) return;
+  const p = nextGenre(packs(), homePack(), settings.pack, djRecent);
+  if (!p) return;
+  djRecent.push(p);   // even if it fails to load, so it isn't the first choice again
+  console.log(`dj: moving to ${p} (you picked ${homePack()})`);
+  actions.setPack(p, false, true);
+});
 ipcMain.on("dj:track", (e) => { if (fromEngine(e) && settings.liveVocals) { const d = lyrics.dropOf(activePack); if (d) chop(d); } });
 ipcMain.on("widget:shuffle", (e) => { if (fromWidget(e)) actions.shuffleNow(); });
 // Volume slider: heard live while dragging; saved (and the tray updated) once you let go.
@@ -1331,7 +1355,7 @@ app.whenReady().then(async () => {
     }
     const ck = JSON.stringify([chipNow(), waitsNow().map((w) => w.text)]);
     if (ck !== lastChip) { lastChip = ck; refreshTray(); }
-    sessionlog.tick(Date.now(), { ...snap, active: snap.active && !settings.muted }, activePack, sessions.view().lead);
+    sessionlog.tick(Date.now(), { ...snap, active: snap.active && !settings.muted }, settings.djMoves ? homePack() : activePack, sessions.view().lead);
     // Block over (30 min without Claude)? Make its song, once.
     if (settings.autoSong && settings.block && !settings.block.song && Date.now() - settings.lastActivity > BLOCK_GAP_MS) makeSong(settings.block, true);
   }, 1000);

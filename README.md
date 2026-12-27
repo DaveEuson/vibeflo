@@ -34,7 +34,7 @@ Free and open source ([MIT](LICENSE)). Vibeflo is an independent project: it is 
 
 - 🔔 **Hear when Claude needs you.** The music dips for a permission prompt until you answer, and winds down when Claude finishes. Each project has its own three notes, the tray says who is waiting, and a reminder plays if you miss it
 - 🎧 **Cues only.** Keep your own music on and hear just the alerts and the big moments
-- 🎚️ **A mood-driven soundtrack.** 13 packs from extreme-focus drones to drum & bass, one level dial from softer to harder, and a DJ that mixes in new melodies and sections
+- 🎚️ **A mood-driven soundtrack.** 13 packs from extreme-focus drones to drum & bass, one level dial from softer to harder, and a DJ that mixes in new melodies and sections and drifts between neighboring genres
 - 👥 **Several sessions at once.** The session you last prompted leads; the others join as quieter instruments
 - 💿 **Session songs.** A 2–4 minute MP3 per work block, with a timeline of the moments (struggle, breakthrough, commit) and a card to share
 - 🎛️ **FL Studio export** of a song: stems, MIDI, and a project if you give it a template

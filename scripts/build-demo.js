@@ -20,7 +20,7 @@ const copy = (from, to) => { const f = path.join(out, to); fs.mkdirSync(path.dir
   fs.writeFileSync(path.join(out, ".nojekyll"), "");
 
   // the app's code, byte for byte; mood.js is a CommonJS module, so it gets a wrapper: each call returns a fresh one
-  for (const f of ["engine.js", "ui.css", "LICENSE"]) copy(f, `app/${f}`);
+  for (const f of ["dj.js", "engine.js", "ui.css", "LICENSE"]) copy(f, `app/${f}`);
   for (const f of ["Tone.js", "Tone.js.LICENSE.txt"]) copy(`node_modules/tone/build/${f}`, `app/${f}`);
   fs.writeFileSync(path.join(out, "app/mood.js"), `window.newMood = () => { const module = { exports: {} };\n${read("mood.js")}\nreturn module.exports; };\n`);
 

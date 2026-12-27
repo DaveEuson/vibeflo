@@ -71,7 +71,7 @@ function createTray(actions) {
         s.downloading ? [{ type: "separator" }, { label: `Downloading ${s.downloading.name}… ${s.downloading.pct}%`, enabled: false }]
         : s.more === null ? [{ type: "separator" }, { label: "Looking for more packs…", enabled: false }]
         : s.more?.length ? [{ type: "separator" }, { label: "Download more", enabled: false }, ...s.more.map((p) => ({ label: `⬇ ${p.name} (${mb(p.size)})`, click: () => actions.downloadPack(p.name) }))]
-        : []) },
+        : []).concat([{ type: "separator" }, { label: "Let the DJ change genre", type: "checkbox", checked: s.djMoves, click: (item) => actions.setDjMoves(item.checked) }]) },
       { label: `Volume (${Math.round(s.volume * 100)}%)`, submenu: VOLUMES.map(([label, v]) => ({ label, type: "checkbox", checked: Math.abs(s.volume - v) < 0.005,   // checkboxes: a radio group always ticks one, and 65% is none of these
         click: (item) => { item.checked = true; actions.setVolume(v); } })) },
       { type: "separator" },

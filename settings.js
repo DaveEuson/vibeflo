@@ -95,6 +95,7 @@ function render(s) {
       ownMixRow(s),
       toggle("packCatalog", "More packs", "the Genre menu (in the tray, and on the widget) lists packs you can download; nothing downloads until you pick one", s.packCatalog, (v) => act("setPackCatalog", v)),
       row("Level", "one step along the dial", [button("down", "Bring it down", () => act("levelStep", -1), s.canDown), button("up", "Push it", () => act("levelStep", 1), s.canUp)]),
+      toggle("djMoves", "Let the DJ change genre", "every track or two it moves to a neighbor of the genre you picked, and comes back", s.djMoves, (v) => act("setDjMoves", v)),
       toggle("projectStyle", "Style per project", "each project keeps the pack you pick while it leads", s.projectStyle, (v) => act("setProjectStyle", v)),
       s.projectStyle && s.project ? row(`Leading session's folder: ${s.project.name}`, `${s.project.pack ? `its style: ${s.project.pack}` : "no style saved yet: the pack you pick now becomes its style"} · only the folder name is used`, button("forget", "Forget", () => act("forgetProjectStyle"), !!s.project.pack)) : null,
       row("Volume", null, [vol, volText]),

@@ -75,9 +75,13 @@ Inputs write one mood state (`energy`, `tension`, `vibe`, plus `duck`/`active`).
 The beat stays in while momentum is high. For the mouse, only that it moved or clicked is used (at most once a second), never where.
 
 **The DJ.** Vibeflo plays like a DJ reading the room. About every 5 minutes (and whenever the level changes) it mixes in the next "track":
-- a new two-bar melody in whatever key is playing, loud while building, a hint while exploring, nearly gone when things are tense
-- a new set of 3 sections to rotate through
+- a new melody (two two-bar tunes that take turns) in whatever key is playing, loud while building, a hint while exploring, nearly gone when things are tense
+- every second track or so, a neighboring genre (see below)
 - a filter sweep that brings the bed up from muffled
+
+**No early repeats:** a pack has 12 sections, 3 to 6 minutes of music. They all play, in a new order each time, before any comes back, and each pack remembers where it was. The mood can narrow the choice for a while: tense moments use the 8 minor sections, and the minute and a half after a win the 4 major ones.
+
+**Changing genre** (Settings… → Music → **Let the DJ change genre**, or the tray's **Genre** menu; on): every one or two tracks the DJ moves to an installed genre within one level of the one you picked (two if there's nothing closer), choosing the one it has left alone longest, so it keeps coming back to yours. Your pick stays your pick: it's what Vibeflo starts with, what a project remembers and what session songs are made in. Switch it off to stay in one genre; if the DJ is elsewhere, it goes back to yours. It never leaves or enters extreme focus. More downloaded packs give it more places to go.
 
 The melody is also on MIDI channel 7. Session songs get a new melody every two sections, and the FL export's MIDI has it as a **Melody** track. Bop DJs from behind a turntable that spins once a bar.
 
